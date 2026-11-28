@@ -6,6 +6,7 @@ import com.tomo.common.response.ErrorResponse;
 import com.tomo.user.dto.request.GoogleLoginRequest;
 import com.tomo.user.dto.request.KakaoLoginRequest;
 import com.tomo.user.dto.response.AuthRefreshResponse;
+import com.tomo.user.dto.response.NicknameAvailabilityResponse;
 import com.tomo.user.dto.response.SocialLoginResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -24,6 +25,201 @@ import org.springframework.security.core.Authentication;
 /** Google·Kakao 로그인, 인증 토큰 재발급 및 로그아웃 API 명세. */
 @Tag(name = "Auth", description = "Google·Kakao 소셜 로그인, 토큰 재발급 및 로그아웃 API")
 public interface AuthApiDocs {
+  /**
+   * 가입 대기 또는 로그인 완료 사용자의 닉네임 중복 상태를 조회한다.
+   *
+   * @param authorization Signup 또는 Access Bearer Token 헤더
+   * @param nickname 사용 가능 여부를 조회할 닉네임
+   * @param request HTTP 요청
+   * @return 닉네임 사용 가능 여부
+   */
+  @Operation(
+      summary = "닉네임 중복 확인",
+      description =
+          """
+                  닉네임의 형식과 금칙어를 검증하고, 다른 회원이 사용 중인지 조회합니다.
+
+                  ### 요청 방법
+                  - `GET /api/v1/auth/nickname?nickname=집중토모`
+                  - `Authorization: Bearer {signupToken}` 또는 `Authorization: Bearer {accessToken}`을 전달합니다.
+                  - Query Parameter `nickname`은 필수입니다.
+                  - Path Parameter와 Request Body는 없습니다.
+
+                  ### 인증 및 계정 상태 검증
+                  - Signup Token: 서명·토큰 종류·만료 여부와 사용자의 `PENDING` 상태를 검증합니다.
+                  - Access Token: 서명·만료 여부뿐 아니라 ACTIVE 계정 및 로그인 세션의 유효성도 검증합니다.
+                  - 인증 정보가 없거나 유효하지 않으면 `401 INVALID_SIGNUP_TOKEN` 또는 `INVALID_ACCESS_TOKEN`을 반환합니다.
+                  - 현재 인증된 사용자 이외의 계정을 지정해 중복 확인할 수 없습니다.
+
+                  ### 닉네임 입력 검증
+                  - Unicode NFC 정규화를 적용하고, 완성형 한글·영문 대소문자·숫자로 구성된 2~12자만 허용합니다.
+                  - 공백·기호·이모지 및 길이 조건 위반은 허용하지 않습니다.
+                  - 서비스 정책 1.0.2 §13과 서버 금칙어(EXACT/CONTAINS) 규칙을 적용합니다.
+                  - 형식이나 금칙어 정책 위반 시 `400 INVALID_NICKNAME`을 반환합니다.
+
+                  ### 중복 판정 규칙
+                  - 영문 대소문자를 구분하지 않고 다른 사용자의 닉네임과 비교합니다.
+                  - 탈퇴(`DELETE`) 처리된 계정은 중복 판정에서 제외합니다.
+                  - 본인의 현재 닉네임은 중복으로 취급하지 않습니다.
+                  - 유효하지만 다른 계정이 사용 중인 닉네임이면 오류가 아닌 HTTP 200, `isAvailable=false`를 반환합니다.
+                  - 닉네임 사용 가능 조회는 닉네임을 예약하거나 등록을 보장하지 않습니다.
+                  - 실제 가입 및 프로필 수정 시 동일한 정책을 다시 검사하고 DB UNIQUE 제약으로 동시 중복을 방지합니다.
+
+                  ### 성공 응답
+                  - `data.isAvailable`: 조회 시점에 사용 가능하면 `true`, 이미 사용 중이면 `false`입니다.
+                  - `meta.requestId`: 요청 추적 ID입니다.
+                  - `meta.timestamp`: 응답 생성 시각(ISO 8601)입니다.
+                  - HTTP 200에서 `data.isAvailable=false`도 정상 응답입니다.
+
+                  ### 프론트 연동 시 주의사항
+                  - 회원가입 중에는 소셜 로그인에서 발급받은 Signup Token을 사용합니다.
+                  - 가입 완료 상태에서는 Access Token을 사용합니다.
+                  - 사용자가 닉네임을 확정할 때 반드시 가입·수정 API의 최종 저장 결과를 기준으로 처리합니다.
+                  - Token과 민감한 정보를 클라이언트 오류 로그에 기록하지 않습니다.
+
+                  ### 오류 응답
+                  - `400 INVALID_NICKNAME`: 닉네임 형식·길이·허용 문자 또는 금칙어 정책 위반
+                  - `401 INVALID_SIGNUP_TOKEN`: Signup Token 누락·형식 오류·만료·무효 또는 가입 대기 상태 아님
+                  - `401 INVALID_ACCESS_TOKEN`: Access Token 무효 또는 로그인 세션·활성 계정 검증 실패
+                  - `500 INTERNAL_SERVER_ERROR`: 서버 내부 처리 오류
+                    """,
+      security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "닉네임 사용 가능 여부 조회 성공",
+        useReturnTypeSchema = true,
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                examples = {
+                  @ExampleObject(
+                      name = "사용 가능한 닉네임",
+                      value =
+                          """
+                                                    {
+                                                      "success": true,
+                                                      "data": {
+                                                        "isAvailable": true
+                                                      },
+                                                      "meta": {
+                                                        "requestId": "example-request-id",
+                                                        "timestamp": "2026-11-29T00:00:00Z"
+                                                      }
+                                                    }
+                                                    """),
+                  @ExampleObject(
+                      name = "이미 사용 중인 닉네임",
+                      value =
+                          """
+                                                    {
+                                                      "success": true,
+                                                      "data": {
+                                                        "isAvailable": false
+                                                      },
+                                                      "meta": {
+                                                        "requestId": "example-request-id",
+                                                        "timestamp": "2026-11-29T00:00:00Z"
+                                                      }
+                                                    }
+                                                    """)
+                })),
+    @ApiResponse(
+        responseCode = "400",
+        description = "닉네임 형식 또는 금칙어 검증 실패",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "INVALID_NICKNAME",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "error": {
+                                                        "code": "INVALID_NICKNAME",
+                                                        "message": "닉네임이 형식 또는 유효성 검증 조건을 충족하지 않습니다."
+                                                      },
+                                                      "meta": {
+                                                        "requestId": "example-request-id",
+                                                        "timestamp": "2026-11-29T00:00:00Z"
+                                                      }
+                                                    }
+                                                    """)
+                })),
+    @ApiResponse(
+        responseCode = "401",
+        description = "가입 또는 로그인 인증 정보가 유효하지 않음",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "INVALID_SIGNUP_TOKEN",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "error": {
+                                                        "code": "INVALID_SIGNUP_TOKEN",
+                                                        "message": "signupToken이 없거나 형식이 올바르지 않거나 만료·폐기되었습니다."
+                                                      },
+                                                      "meta": {
+                                                        "requestId": "example-request-id",
+                                                        "timestamp": "2026-11-29T00:00:00Z"
+                                                      }
+                                                    }
+                                                    """),
+                  @ExampleObject(
+                      name = "INVALID_ACCESS_TOKEN",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "error": {
+                                                        "code": "INVALID_ACCESS_TOKEN",
+                                                        "message": "accessToken이 없거나 형식이 올바르지 않거나 만료·폐기되었습니다."
+                                                      },
+                                                      "meta": {
+                                                        "requestId": "example-request-id",
+                                                        "timestamp": "2026-11-29T00:00:00Z"
+                                                      }
+                                                    }
+                                                    """)
+                })),
+    @ApiResponse(
+        responseCode = "500",
+        description = "서버 내부 오류",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "INTERNAL_SERVER_ERROR",
+                      value =
+                          """
+                                                    {
+                                                      "success": false,
+                                                      "error": {
+                                                        "code": "INTERNAL_SERVER_ERROR",
+                                                        "message": "서버 처리 중 오류가 발생했습니다."
+                                                      },
+                                                      "meta": {
+                                                        "requestId": "example-request-id",
+                                                        "timestamp": "2026-11-29T00:00:00Z"
+                                                      }
+                                                    }
+                                                    """)
+                }))
+  })
+  CommonResponse<NicknameAvailabilityResponse> checkNickname(
+      @Parameter(description = "Signup 또는 Access Bearer Token") String authorization,
+      @Parameter(description = "확인할 닉네임", example = "집중토모", required = true) String nickname,
+      @Parameter(hidden = true) HttpServletRequest request);
 
   /**
    * Refresh Token을 검증해 새 Access·Refresh Token을 발급한다.

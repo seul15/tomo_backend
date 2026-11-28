@@ -13,11 +13,17 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param refreshTokenExpiresIn Refresh Token 만료기간(초)
  * @param user 가입 완료 사용자 정보
  */
-@Schema(description = "가입 완료 회원의 소셜 로그인 성공 응답 데이터")
+@Schema(description = "소셜 로그인 또는 최초 회원가입 완료 후 발급되는 인증 토큰과 사용자 정보")
 public record AuthenticatedUserResponse(
-    @Schema(description = "TOMO Access JWT", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(
+            description = "인증된 API 요청에 사용하는 Access JWT",
+            example = "eyJhbGciOiJIUzI1NiJ9.example",
+            requiredMode = Schema.RequiredMode.REQUIRED)
         String accessToken,
-    @Schema(description = "불투명 Refresh Token", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(
+            description = "토큰 재발급에 사용하는 Refresh Token. Authorization Bearer 헤더로 전달합니다.",
+            example = "123.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            requiredMode = Schema.RequiredMode.REQUIRED)
         String refreshToken,
     @Schema(
             description = "Access Token 만료기간(초)",
@@ -39,13 +45,25 @@ public record AuthenticatedUserResponse(
    * @return 로그인 완료 응답
    */
   public static AuthenticatedUserResponse from(SocialLoginResult result) {
-    TokenRefreshResult tokens = result.tokens();
+    return from(result.tokens(), result.nickname(), result.profileImageUrl());
+  }
+
+  /**
+   * 가입 완료와 기존 소셜 로그인이 공통 성공 응답을 사용하도록 변환한다.
+   *
+   * @param tokens 기존 세션 발급 결과
+   * @param nickname 가입 완료 닉네임
+   * @param profileImageUrl 기본 또는 사용자 등록 이미지 URL
+   * @return 인증 완료 사용자 응답
+   */
+  public static AuthenticatedUserResponse from(
+      TokenRefreshResult tokens, String nickname, String profileImageUrl) {
     return new AuthenticatedUserResponse(
         tokens.accessToken(),
         tokens.refreshToken(),
         tokens.accessTokenExpiresIn(),
         tokens.refreshTokenExpiresIn(),
-        new UserInfo("USER", result.nickname(), result.profileImageUrl()));
+        new UserInfo("USER", nickname, profileImageUrl));
   }
 
   /**
@@ -63,7 +81,14 @@ public record AuthenticatedUserResponse(
               example = "USER",
               requiredMode = Schema.RequiredMode.REQUIRED)
           String role,
-      @Schema(description = "닉네임", requiredMode = Schema.RequiredMode.REQUIRED) String nickname,
-      @Schema(description = "프로필 이미지 URL", requiredMode = Schema.RequiredMode.REQUIRED)
+      @Schema(
+              description = "가입 완료한 사용자 닉네임",
+              example = "집중토모",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String nickname,
+      @Schema(
+              description = "사용자가 업로드한 프로필 이미지 URL 또는 서비스 기본 프로필 이미지 URL",
+              example = "https://res.cloudinary.com/example/image/upload/tomo/default-profile.png",
+              requiredMode = Schema.RequiredMode.REQUIRED)
           String profileImageUrl) {}
 }

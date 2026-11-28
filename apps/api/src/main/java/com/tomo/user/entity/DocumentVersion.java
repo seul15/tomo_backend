@@ -38,6 +38,9 @@ public class DocumentVersion {
   @Column(name = "effective_date", nullable = false)
   private LocalDate effectiveDate;
 
+  @Column(name = "is_current", nullable = false)
+  private boolean isCurrent;
+
   @Enumerated(EnumType.STRING)
   @Column(name = "publication_status", nullable = false)
   private DocumentPublicationStatus publicationStatus;
@@ -97,6 +100,10 @@ public class DocumentVersion {
 
   public LocalDate getEffectiveDate() {
     return effectiveDate;
+  }
+
+  public boolean isCurrent() {
+    return isCurrent;
   }
 
   public DocumentPublicationStatus getPublicationStatus() {

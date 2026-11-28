@@ -2,9 +2,11 @@ package com.tomo;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /** TOMO API 서버의 실행 진입점입니다. */
 @SpringBootApplication
+@EnableScheduling
 public class TomoApiApplication {
 
   /**

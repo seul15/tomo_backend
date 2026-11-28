@@ -6,4 +6,5 @@ description = 'TOMO 파일 저장 연동 모듈'
 
 dependencies {
     implementation 'com.google.cloud:google-cloud-storage:2.75.0'
+    implementation 'com.cloudinary:cloudinary-http5:2.6.0'
 }

@@ -2,6 +2,7 @@ package com.tomo.user.controller;
 
 import com.tomo.common.auth.exception.AuthErrorCode;
 import com.tomo.common.auth.token.AccessTokenClaims;
+import com.tomo.common.auth.token.BearerTokenExtractor;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.common.response.CommonResponse;
@@ -10,46 +11,71 @@ import com.tomo.user.dto.request.GoogleLoginRequest;
 import com.tomo.user.dto.request.KakaoLoginRequest;
 import com.tomo.user.dto.response.AuthRefreshResponse;
 import com.tomo.user.dto.response.AuthenticatedUserResponse;
+import com.tomo.user.dto.response.NicknameAvailabilityResponse;
 import com.tomo.user.dto.response.SignupPendingResponse;
 import com.tomo.user.dto.response.SocialLoginResponse;
 import com.tomo.user.service.LoginSessionFacade;
+import com.tomo.user.service.NicknameService;
 import com.tomo.user.service.SocialLoginFacade;
 import com.tomo.user.service.model.SocialLoginResult;
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Google·Kakao 로그인, 인증 토큰 재발급 및 로그아웃 API를 제공한다. */
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthController implements AuthApiDocs {
-  private static final Pattern BEARER_PATTERN =
-      Pattern.compile("(?i)^Bearer[ \t]+([^ \t]+)[ \t]*$");
-
   private static final Pattern PKCE_PATTERN = Pattern.compile("[A-Za-z0-9._~-]{43,128}");
 
   private final LoginSessionFacade loginSessionFacade;
   private final SocialLoginFacade socialLoginFacade;
+  private final NicknameService nicknameService;
 
   /**
    * 인증 및 소셜 로그인 서비스를 주입한다.
    *
    * @param loginSessionFacade 로그인 세션과 Refresh Token 업무 조정 객체
    * @param socialLoginFacade Google·Kakao 소셜 로그인 업무 조정 객체
+   * @param nicknameService 가입 전후 닉네임 조회 서비스
    */
   public AuthController(
-      LoginSessionFacade loginSessionFacade, SocialLoginFacade socialLoginFacade) {
+      LoginSessionFacade loginSessionFacade,
+      SocialLoginFacade socialLoginFacade,
+      NicknameService nicknameService) {
     this.loginSessionFacade = loginSessionFacade;
     this.socialLoginFacade = socialLoginFacade;
+    this.nicknameService = nicknameService;
+  }
+
+  /**
+   * 가입 전후 회원의 닉네임 사용 가능 여부를 검사한다.
+   *
+   * @param authorization Signup 또는 Access Bearer Token
+   * @param nickname 확인할 닉네임
+   * @param request 요청 식별자용 HTTP 요청
+   * @return 닉네임 사용 가능 여부
+   */
+  @Override
+  @GetMapping("/nickname")
+  public CommonResponse<NicknameAvailabilityResponse> checkNickname(
+      @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+      @RequestParam("nickname") String nickname,
+      HttpServletRequest request) {
+    return CommonResponse.success(
+        new NicknameAvailabilityResponse(
+            nicknameService.checkAvailability(authorization, nickname)),
+        request.getRequestId());
   }
 
   /**
@@ -65,7 +91,7 @@ public class AuthController implements AuthApiDocs {
   public CommonResponse<AuthRefreshResponse> refresh(
       @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
       HttpServletRequest request) {
-    String token = requireRefreshBearerToken(authorization);
+    String token = BearerTokenExtractor.require(authorization, AuthErrorCode.INVALID_REFRESH_TOKEN);
     return CommonResponse.success(
         AuthRefreshResponse.from(loginSessionFacade.refresh(token)), request.getRequestId());
   }
@@ -143,23 +169,5 @@ public class AuthController implements AuthApiDocs {
             ? SignupPendingResponse.from(result)
             : AuthenticatedUserResponse.from(result);
     return CommonResponse.success(response, request.getRequestId());
-  }
-
-  /**
-   * Authorization 헤더에서 Bearer Refresh Token 원문을 추출한다.
-   *
-   * @param authorization Authorization 요청 헤더
-   * @return Bearer 접두사를 제거한 Refresh Token
-   * @throws BusinessException 헤더가 없거나 Bearer 형식이 잘못된 경우
-   */
-  private static String requireRefreshBearerToken(String authorization) {
-    if (authorization == null) {
-      throw new BusinessException(AuthErrorCode.INVALID_REFRESH_TOKEN);
-    }
-    Matcher matcher = BEARER_PATTERN.matcher(authorization);
-    if (!matcher.matches()) {
-      throw new BusinessException(AuthErrorCode.INVALID_REFRESH_TOKEN);
-    }
-    return matcher.group(1);
   }
 }

@@ -16,6 +16,7 @@ import com.tomo.user.dto.request.KakaoLoginRequest;
 import com.tomo.user.dto.response.AuthRefreshResponse;
 import com.tomo.user.dto.response.SocialLoginResponse;
 import com.tomo.user.service.LoginSessionFacade;
+import com.tomo.user.service.NicknameService;
 import com.tomo.user.service.SocialLoginFacade;
 import com.tomo.user.service.model.SocialLoginResult;
 import com.tomo.user.service.model.TokenRefreshResult;
@@ -35,6 +36,7 @@ class AuthControllerTest {
   @Mock private LoginSessionFacade loginSessionFacade;
   @Mock private HttpServletRequest request;
   @Mock private SocialLoginFacade socialLoginFacade;
+  @Mock private NicknameService nicknameService;
   @InjectMocks private AuthController controller;
 
   @Test

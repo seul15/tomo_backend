@@ -27,6 +27,9 @@ public class User {
   @Column(name = "profile_image", length = 1000)
   private String profileImage;
 
+  @Column(name = "profile_image_public_id", length = 255)
+  private String profileImagePublicId;
+
   @Enumerated(EnumType.STRING)
   @Column(name = "account_status", nullable = false)
   private AccountStatus accountStatus;
@@ -69,6 +72,10 @@ public class User {
 
   public String getProfileImage() {
     return profileImage;
+  }
+
+  public String getProfileImagePublicId() {
+    return profileImagePublicId;
   }
 
   public AccountStatus getAccountStatus() {

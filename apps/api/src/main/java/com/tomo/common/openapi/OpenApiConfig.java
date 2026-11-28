@@ -13,7 +13,7 @@ public class OpenApiConfig {
   /** Refresh Token 인증을 위한 Bearer Security Scheme 이름. */
   public static final String REFRESH_BEARER_AUTH = "refreshBearerAuth";
 
-  /** Access JWT 인증을 위한 Bearer Security Scheme 이름. */
+  /** Access JWT 또는 가입 전용 Signup JWT 인증에 사용하는 Bearer Security Scheme 이름. */
   public static final String BEARER_AUTH = "bearerAuth";
 
   /**
@@ -32,7 +32,11 @@ public class OpenApiConfig {
                     new SecurityScheme()
                         .type(SecurityScheme.Type.HTTP)
                         .scheme("bearer")
-                        .bearerFormat("JWT"))
+                        .bearerFormat("JWT")
+                        .description(
+                            "일반 회원 API는 Access Token을 사용합니다. "
+                                + "최초 프로필 등록은 Signup Token을 사용하며, "
+                                + "닉네임 중복 확인은 가입 상태에 따라 둘 중 하나를 사용합니다."))
                 .addSecuritySchemes(
                     REFRESH_BEARER_AUTH,
                     new SecurityScheme()
