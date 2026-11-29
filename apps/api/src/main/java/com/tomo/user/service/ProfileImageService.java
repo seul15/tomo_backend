@@ -97,7 +97,7 @@ public class ProfileImageService {
   }
 
   private static void validateFile(String filename, String contentType, byte[] bytes) {
-    if (filename == null || filename.isBlank() || contentType == null) {
+    if (filename == null || filename.isBlank()) {
       throw new BusinessException(UserErrorCode.UNSUPPORTED_IMAGE_FORMAT);
     }
     String lower = filename.toLowerCase(Locale.ROOT);
@@ -111,11 +111,23 @@ public class ProfileImageService {
     } else {
       throw new BusinessException(UserErrorCode.UNSUPPORTED_IMAGE_FORMAT);
     }
-    if (!(expected.equals("JPEG") && "image/jpeg".equalsIgnoreCase(contentType)
-        || expected.equals("PNG") && "image/png".equalsIgnoreCase(contentType)
-        || expected.equals("WEBP") && "image/webp".equalsIgnoreCase(contentType))) {
-      throw new BusinessException(UserErrorCode.UNSUPPORTED_IMAGE_FORMAT);
+
+    String declaredMime = contentType == null ? "" : contentType.trim();
+
+    boolean hasSpecificMime =
+        !declaredMime.isEmpty() && !"application/octet-stream".equalsIgnoreCase(declaredMime);
+
+    if (hasSpecificMime) {
+      boolean matches =
+          ("JPEG".equals(expected) && "image/jpeg".equalsIgnoreCase(declaredMime))
+              || ("PNG".equals(expected) && "image/png".equalsIgnoreCase(declaredMime))
+              || ("WEBP".equals(expected) && "image/webp".equalsIgnoreCase(declaredMime));
+
+      if (!matches) {
+        throw new BusinessException(UserErrorCode.UNSUPPORTED_IMAGE_FORMAT);
+      }
     }
+
     if (!hasSignature(expected, bytes)) {
       throw new BusinessException(UserErrorCode.UNSUPPORTED_IMAGE_FORMAT);
     }

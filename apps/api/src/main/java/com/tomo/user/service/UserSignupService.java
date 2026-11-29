@@ -93,7 +93,7 @@ public class UserSignupService {
     requirePending(user);
 
     if (!nicknameService.isAvailable(nickname, userId)) {
-      throw new BusinessException(CommonErrorCode.RESOURCE_CONFLICT);
+      throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
     }
 
     List<UserAgreement> records = new ArrayList<>(AgreementType.values().length);

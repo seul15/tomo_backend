@@ -57,6 +57,16 @@ public interface AuthApiDocs {
                   - 서비스 정책 1.0.2 §13과 서버 금칙어(EXACT/CONTAINS) 규칙을 적용합니다.
                   - 형식이나 금칙어 정책 위반 시 `400 INVALID_NICKNAME`을 반환합니다.
 
+                  ### 토큰 검증
+                  - Signup Token은 PENDING 계정만 사용할 수 있습니다.
+                  - Access Token은 ACTIVE 계정과 유효한 로그인 세션이 필요합니다.
+                  - 각 토큰의 서명·만료·전용 타입을 검증합니다.
+                  - 토큰 종류를 식별할 수 없는 잘못된 요청은 INVALID_SIGNUP_TOKEN으로 처리합니다.
+
+                  ### 닉네임 검증
+                  - nickname을 생략하거나 빈 문자열로 전달하면 INVALID_NICKNAME을 반환합니다.
+                  - 형식 검증을 통과했지만 이미 사용 중인 닉네임은 HTTP 200과 isAvailable=false를 반환합니다.
+
                   ### 중복 판정 규칙
                   - 영문 대소문자를 구분하지 않고 다른 사용자의 닉네임과 비교합니다.
                   - 탈퇴(`DELETE`) 처리된 계정은 중복 판정에서 제외합니다.

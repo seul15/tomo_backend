@@ -1,5 +1,7 @@
 package com.tomo.user.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tomo.common.auth.exception.AuthErrorCode;
 import com.tomo.common.auth.session.AccessSessionValidator;
 import com.tomo.common.auth.token.AccessTokenClaims;
@@ -17,6 +19,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -30,6 +33,7 @@ public class NicknameService {
   private static final Pattern ALLOWED = Pattern.compile("[가-힣A-Za-z0-9]{2,12}");
   private static final String BLACKLIST = "tomo_nickname_blacklist.txt";
   private static final List<Rule> FORBIDDEN_RULES = loadBlacklist();
+  private static final ObjectMapper JSON_MAPPER = new ObjectMapper();
 
   private final UserRepository userRepository;
   private final SignupTokenProvider signupTokenProvider;
@@ -93,43 +97,84 @@ public class NicknameService {
   }
 
   /**
-   * Signup 또는 Access Token 소유자가 조회하는 닉네임의 사용 가능 여부를 반환한다.
+   * Signup 또는 Access Token 소유자가 요청한 닉네임의 사용 가능 여부를 확인한다.
    *
-   * @param authorization Bearer Signup 또는 Access Token 헤더
-   * @param requestedNickname 확인하려는 닉네임
-   * @return 형식 검증을 통과하고 다른 사용자가 점유하지 않았으면 true
-   * @throws BusinessException 유효하지 않은 인증·계정 상태·닉네임인 경우
+   * @param authorization Signup 또는 Access Bearer Token 헤더
+   * @param requestedNickname 중복 확인할 닉네임
+   * @return 닉네임을 사용할 수 있으면 true
+   * @throws BusinessException 인증·계정 상태·닉네임 검증에 실패한 경우
    */
   @Transactional(readOnly = true)
   public boolean checkAvailability(String authorization, String requestedNickname) {
+
     String token = BearerTokenExtractor.require(authorization, AuthErrorCode.INVALID_SIGNUP_TOKEN);
+
+    String tokenType = readTokenTypeHint(token);
     String userId;
-    boolean signupToken;
-    try {
+    AuthErrorCode invalidTokenError;
+    AccountStatus expectedStatus;
+
+    if ("SIGNUP".equals(tokenType)) {
       userId = signupTokenProvider.verify(token);
-      signupToken = true;
-    } catch (BusinessException invalidSignupToken) {
+      invalidTokenError = AuthErrorCode.INVALID_SIGNUP_TOKEN;
+      expectedStatus = AccountStatus.PENDING;
+
+    } else if ("ACCESS".equals(tokenType)) {
       AccessTokenClaims claims = accessTokenProvider.verify(token);
+
       if (!accessSessionValidator.isValidAccessSession(claims.userId(), claims.loginSessionId())) {
         throw new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN);
       }
-      userId = claims.userId();
-      signupToken = false;
-    }
 
-    AuthErrorCode invalidTokenError =
-        signupToken ? AuthErrorCode.INVALID_SIGNUP_TOKEN : AuthErrorCode.INVALID_ACCESS_TOKEN;
+      userId = claims.userId();
+      invalidTokenError = AuthErrorCode.INVALID_ACCESS_TOKEN;
+      expectedStatus = AccountStatus.ACTIVE;
+
+    } else {
+      throw new BusinessException(AuthErrorCode.INVALID_SIGNUP_TOKEN);
+    }
 
     User user =
         userRepository.findById(userId).orElseThrow(() -> new BusinessException(invalidTokenError));
 
-    AccountStatus expectedStatus = signupToken ? AccountStatus.PENDING : AccountStatus.ACTIVE;
-
     if (user.getAccountStatus() != expectedStatus) {
       throw new BusinessException(invalidTokenError);
     }
+
     String nickname = validate(requestedNickname);
     return isAvailable(nickname, userId);
+  }
+
+  /**
+   * JWT의 서명되지 않은 payload에서 토큰 종류 힌트만 읽는다.
+   *
+   * <p>반환값은 검증기 선택에만 사용한다. 사용자 인증에는 반드시 SignupTokenProvider 또는 AccessTokenProvider의 서명·만료 검증을 사용한다.
+   *
+   * @param token Bearer 접두사가 제거된 JWT
+   * @return SIGNUP, ACCESS 또는 식별할 수 없는 경우 null
+   */
+  private static String readTokenTypeHint(String token) {
+    String[] parts = token.split("\\.", -1);
+
+    if (parts.length != 3) {
+      return null;
+    }
+
+    try {
+      byte[] payload = Base64.getUrlDecoder().decode(parts[1]);
+      JsonNode claims = JSON_MAPPER.readTree(payload);
+
+      if (claims == null || !claims.isObject()) {
+        return null;
+      }
+
+      JsonNode tokenType = claims.path("token_type");
+
+      return tokenType.isTextual() ? tokenType.asText() : null;
+
+    } catch (IOException | IllegalArgumentException exception) {
+      return null;
+    }
   }
 
   private static List<Rule> loadBlacklist() {

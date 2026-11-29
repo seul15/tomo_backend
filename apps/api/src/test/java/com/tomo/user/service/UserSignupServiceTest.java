@@ -1,15 +1,18 @@
 package com.tomo.user.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.tomo.common.auth.exception.AuthErrorCode;
 import com.tomo.common.exception.BusinessException;
+import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.user.entity.AccountStatus;
 import com.tomo.user.entity.AgreementType;
 import com.tomo.user.entity.DocumentPublicationStatus;
@@ -109,6 +112,112 @@ class UserSignupServiceTest {
                 org.assertj.core.api.Assertions.assertThat(exception.getErrorCode())
                     .isEqualTo(AuthErrorCode.INVALID_SIGNUP_TOKEN));
     verifyNoInteractions(documentVersionRepository, userAgreementRepository, nicknameService);
+  }
+
+  @Test
+  @DisplayName("닉네임이 이미 사용 중이면 가입을 거부하고 약관을 저장하지 않는다")
+  void rejectsDuplicateNickname() {
+    // given
+    UserSignupService service = service();
+    User user = mock(User.class);
+
+    when(userRepository.findByIdForUpdate("member")).thenReturn(Optional.of(user));
+    when(user.getAccountStatus()).thenReturn(AccountStatus.PENDING);
+
+    // 닉네임 사용 가능 여부의 기본 반환값은 false
+
+    // when
+    // then
+    assertThatThrownBy(
+            () ->
+                service.completeSignup(
+                    "member",
+                    "집중토모",
+                    new ProfileImageService.StoredImage("https://example.com/default.png", null)))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT));
+
+    verify(nicknameService).isAvailable("집중토모", "member");
+    verifyNoInteractions(documentVersionRepository, userAgreementRepository);
+
+    verify(userRepository, never()).completePendingSignup(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("현재 승인된 필수 약관이 없으면 가입을 완료하지 않는다")
+  void rejectsMissingApprovedAgreement() {
+    // given
+    UserSignupService service = service();
+    User user = mock(User.class);
+
+    when(userRepository.findByIdForUpdate("member")).thenReturn(Optional.of(user));
+    when(user.getAccountStatus()).thenReturn(AccountStatus.PENDING);
+    when(nicknameService.isAvailable("집중토모", "member")).thenReturn(true);
+
+    when(documentVersionRepository.findCurrentApproved(
+            AgreementType.AGE_14_OR_OLDER, DocumentPublicationStatus.APPROVED))
+        .thenReturn(Optional.empty());
+
+    // when
+    // then
+    assertThatThrownBy(
+            () ->
+                service.completeSignup(
+                    "member",
+                    "집중토모",
+                    new ProfileImageService.StoredImage("https://example.com/default.png", null)))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(CommonErrorCode.INTERNAL_SERVER_ERROR));
+
+    verifyNoInteractions(userAgreementRepository);
+    verify(userRepository, never()).completePendingSignup(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("회원 상태 변경 결과가 0건이면 가입 완료를 거부한다")
+  void rejectsFailedStateTransition() {
+    // given
+    UserSignupService service = service();
+    User user = mock(User.class);
+
+    when(userRepository.findByIdForUpdate("member")).thenReturn(Optional.of(user));
+    when(user.getAccountStatus()).thenReturn(AccountStatus.PENDING);
+    when(nicknameService.isAvailable("집중토모", "member")).thenReturn(true);
+
+    when(documentVersionRepository.findCurrentApproved(
+            any(AgreementType.class), eq(DocumentPublicationStatus.APPROVED)))
+        .thenAnswer(
+            invocation -> {
+              AgreementType type = invocation.getArgument(0);
+              DocumentVersion version = mock(DocumentVersion.class);
+              when(version.getId()).thenReturn((long) type.ordinal() + 1);
+              when(version.getDocumentType()).thenReturn(type);
+              return Optional.of(version);
+            });
+
+    // completePendingSignup()의 기본 반환값은 0
+
+    // when
+    // then
+    assertThatThrownBy(
+            () ->
+                service.completeSignup(
+                    "member",
+                    "집중토모",
+                    new ProfileImageService.StoredImage("https://example.com/default.png", null)))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT));
+
+    verifyNoInteractions(userAgreementRepository);
   }
 
   private UserSignupService service() {

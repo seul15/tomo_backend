@@ -47,8 +47,6 @@ public class CloudinaryProfileImageClient {
             .upload(
                 bytes,
                 ObjectUtils.asMap(
-                    "folder",
-                    FOLDER,
                     "public_id",
                     PREFIX + UUID.randomUUID(),
                     "resource_type",

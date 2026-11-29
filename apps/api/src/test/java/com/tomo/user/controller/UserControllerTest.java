@@ -231,6 +231,48 @@ class UserControllerTest {
         .andExpect(jsonPath("$.data.accessToken").value("access"));
   }
 
+  @Test
+  @DisplayName("이미지 파일을 2개 전달하면 400 INVALID_IMAGE_FILE을 반환한다")
+  void rejectsMultipleProfileImages() throws Exception {
+    // given
+    MockMultipartFile requestPart =
+        new MockMultipartFile(
+            "request",
+            "request.json",
+            MediaType.APPLICATION_JSON_VALUE,
+            """
+                    {
+                      "nickname": "집중토모",
+                      "agreements": {
+                        "age14OrOlder": true,
+                        "termsAgreed": true,
+                        "privacyAgreed": true
+                      }
+                    }
+                    """
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+    MockMultipartFile first =
+        new MockMultipartFile("file", "first.png", "image/png", new byte[] {1});
+
+    MockMultipartFile second =
+        new MockMultipartFile("file", "second.png", "image/png", new byte[] {2});
+
+    // when
+    // then
+    mockMvc
+        .perform(
+            multipart("/api/v1/users/me/profile")
+                .file(requestPart)
+                .file(first)
+                .file(second)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer signup-jwt"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.code").value("INVALID_IMAGE_FILE"));
+
+    verifyNoInteractions(userSignupFacade);
+  }
+
   private String accessToken() {
     return accessTokenProvider.issue(USER_ID, SESSION_ID, NOW.plusSeconds(600));
   }

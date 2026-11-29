@@ -77,6 +77,9 @@ public interface UserApiDocs {
                   - 파일 확장자와 실제 내용이 일치해야 하며 손상·빈 파일 및 애니메이션 이미지는 허용하지 않습니다.
                   - 이미지 검증 오류는 400/413/415, Cloudinary 업로드 실패는 500으로 구분합니다.
                   - 이미지 URL이나 Cloudinary public ID를 프론트에서 직접 입력받지 않습니다.
+                  - file 파트를 2개 이상 전달하면 400 INVALID_IMAGE_FILE을 반환합니다.
+                  - MIME 타입이 없거나 application/octet-stream이면 실제 파일 내용으로 형식을 검증합니다.
+                  - 구체적인 MIME 타입이 전달된 경우 파일의 실제 형식과 일치해야 합니다.
 
                   ### 가입 처리 및 데이터 저장
                   - Signup Token의 서명·만료·전용 타입을 검증하고 회원이 `PENDING` 상태인지 확인합니다.
@@ -117,7 +120,6 @@ public interface UserApiDocs {
                   - `400 INVALID_IMAGE_FILE`: 비어 있거나 손상된 이미지, 이미지 검증 조건 위반
                   - `401 INVALID_SIGNUP_TOKEN`: 가입 토큰 검증 실패 또는 가입 완료/무효 계정
                   - `403 PROFILE_CREATE_FORBIDDEN`: 가입 대상 프로필 변경 권한 없음 (명세상 정의)
-                  - `409 RESOURCE_CONFLICT`: 이미 점유된 닉네임 등 리소스 상태 충돌
                   - `409 CONCURRENT_REQUEST_CONFLICT`: 가입 완료 중 동시 요청 충돌
                   - `413 IMAGE_FILE_TOO_LARGE`: 업로드 허용 용량 초과
                   - `415 UNSUPPORTED_IMAGE_FORMAT`: 허용하지 않는 확장자·이미지 포맷·애니메이션
@@ -273,22 +275,6 @@ public interface UserApiDocs {
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples = {
-                  @ExampleObject(
-                      name = "RESOURCE_CONFLICT",
-                      value =
-                          """
-                                                    {
-                                                      "success": false,
-                                                      "error": {
-                                                        "code": "RESOURCE_CONFLICT",
-                                                        "message": "현재 리소스 상태와 요청이 충돌합니다."
-                                                      },
-                                                      "meta": {
-                                                        "requestId": "example-request-id",
-                                                        "timestamp": "2026-11-29T00:00:00Z"
-                                                      }
-                                                    }
-                                                    """),
                   @ExampleObject(
                       name = "CONCURRENT_REQUEST_CONFLICT",
                       value =

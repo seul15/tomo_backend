@@ -2,6 +2,7 @@ package com.tomo.user.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -112,6 +113,30 @@ class UserSignupFacadeTest {
         .isInstanceOf(IllegalStateException.class);
     verify(profileImageService).deleteQuietly("tomo/profile-uploads/new");
     verifyNoInteractions(loginSessionFacade);
+  }
+
+  @Test
+  @DisplayName("가입 완료 후 자동 로그인 실패 시 등록 이미지를 삭제하지 않는다")
+  void keepsProfileImageWhenTokenIssuanceFails() {
+    // given
+    ProfileImageService.StoredImage image =
+        new ProfileImageService.StoredImage(
+            "https://image.example/profile.png", "tomo/profile-uploads/profile");
+
+    when(signupTokenProvider.verify("jwt")).thenReturn("member");
+    when(nicknameService.validate("집중토모")).thenReturn("집중토모");
+    when(profileImageService.uploadOrDefault(null)).thenReturn(image);
+
+    when(loginSessionFacade.issueForActiveUser("member"))
+        .thenThrow(new IllegalStateException("토큰 발급 실패"));
+
+    // when
+    // then
+    assertThatThrownBy(() -> facade.completeSignup("Bearer jwt", "집중토모", true, true, true, null))
+        .isInstanceOf(IllegalStateException.class);
+
+    verify(userSignupService).completeSignup("member", "집중토모", image);
+    verify(profileImageService, never()).deleteQuietly(image.publicId());
   }
 
   private static SignupProfileRequest validRequest() {

@@ -16,6 +16,9 @@ import javax.imageio.ImageIO;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
@@ -153,5 +156,85 @@ class ProfileImageServiceTest {
         .isInstanceOfSatisfying(
             BusinessException.class,
             ex -> assertThat(ex.getErrorCode()).isEqualTo(UserErrorCode.IMAGE_UPLOAD_FAILED));
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"application/octet-stream", ""})
+  @DisplayName("MIME 정보가 없거나 일반 바이너리인 정상 PNG는 업로드를 허용한다")
+  void acceptsPngWithoutSpecificMime(String contentType) throws Exception {
+    // given
+    ByteArrayOutputStream output = new ByteArrayOutputStream();
+    ImageIO.write(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB), "png", output);
+    byte[] bytes = output.toByteArray();
+
+    when(client.upload(any(byte[].class)))
+        .thenReturn(
+            new CloudinaryProfileImageClient.UploadedImage(
+                "https://img.example/profile.png", "tomo/profile-uploads/profile"));
+
+    ProfileImageService service =
+        new ProfileImageService(client, "https://example.com/default.png");
+
+    // when
+    ProfileImageService.StoredImage result =
+        service.uploadOrDefault(
+            new ProfileImageService.UploadFile("profile.png", contentType, bytes));
+
+    // then
+    assertThat(result.url()).isEqualTo("https://img.example/profile.png");
+    assertThat(result.publicId()).isEqualTo("tomo/profile-uploads/profile");
+    verify(client).upload(bytes);
+  }
+
+  @Test
+  @DisplayName("MIME 타입이 실제 이미지 형식과 다르면 415를 반환한다")
+  void rejectsMismatchedMimeType() throws Exception {
+    // given
+    ByteArrayOutputStream output = new ByteArrayOutputStream();
+    ImageIO.write(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB), "png", output);
+
+    ProfileImageService service =
+        new ProfileImageService(client, "https://example.com/default.png");
+
+    // when
+    // then
+    assertThatThrownBy(
+            () ->
+                service.uploadOrDefault(
+                    new ProfileImageService.UploadFile(
+                        "profile.png", "image/jpeg", output.toByteArray())))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(UserErrorCode.UNSUPPORTED_IMAGE_FORMAT));
+
+    verifyNoInteractions(client);
+  }
+
+  @Test
+  @DisplayName("이미지 가로 길이가 4096픽셀을 초과하면 400을 반환한다")
+  void rejectsImageWidthOverLimit() throws Exception {
+    // given
+    ByteArrayOutputStream output = new ByteArrayOutputStream();
+    ImageIO.write(new BufferedImage(4097, 2, BufferedImage.TYPE_INT_RGB), "png", output);
+
+    ProfileImageService service =
+        new ProfileImageService(client, "https://example.com/default.png");
+
+    // when
+    // then
+    assertThatThrownBy(
+            () ->
+                service.uploadOrDefault(
+                    new ProfileImageService.UploadFile(
+                        "wide.png", "image/png", output.toByteArray())))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(UserErrorCode.INVALID_IMAGE_FILE));
+
+    verifyNoInteractions(client);
   }
 }

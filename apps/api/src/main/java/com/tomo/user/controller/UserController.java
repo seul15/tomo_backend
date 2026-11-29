@@ -29,6 +29,8 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.multipart.MultipartHttpServletRequest;
+import org.springframework.web.util.WebUtils;
 
 /** 회원 계정 및 프로필 API를 처리한다. */
 @RestController
@@ -69,6 +71,14 @@ public class UserController implements UserApiDocs {
       @RequestPart("request") SignupProfileRequest signupRequest,
       @RequestPart(value = "file", required = false) MultipartFile file,
       HttpServletRequest request) {
+
+    MultipartHttpServletRequest multipartRequest =
+        WebUtils.getNativeRequest(request, MultipartHttpServletRequest.class);
+
+    if (multipartRequest != null && multipartRequest.getFiles("file").size() > 1) {
+      throw new BusinessException(UserErrorCode.INVALID_IMAGE_FILE);
+    }
+
     SignupProfileRequest.Agreements agreements =
         signupRequest == null ? null : signupRequest.agreements();
     ProfileImageService.UploadFile uploadFile = null;

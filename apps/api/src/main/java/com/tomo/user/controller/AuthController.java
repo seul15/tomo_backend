@@ -70,7 +70,7 @@ public class AuthController implements AuthApiDocs {
   @GetMapping("/nickname")
   public CommonResponse<NicknameAvailabilityResponse> checkNickname(
       @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
-      @RequestParam("nickname") String nickname,
+      @RequestParam(value = "nickname", required = false) String nickname,
       HttpServletRequest request) {
     return CommonResponse.success(
         new NicknameAvailabilityResponse(
