@@ -19,9 +19,9 @@ public class ProfileImageConfig {
    */
   @Bean
   public CloudinaryProfileImageClient cloudinaryProfileImageClient(
-      @Value("${CLOUDINARY_CLOUD_NAME:}") String cloudName,
-      @Value("${CLOUDINARY_API_KEY:}") String apiKey,
-      @Value("${CLOUDINARY_API_SECRET:}") String apiSecret) {
+      @Value("${tomo.profile.cloudinary.cloud-name}") String cloudName,
+      @Value("${tomo.profile.cloudinary.api-key}") String apiKey,
+      @Value("${tomo.profile.cloudinary.api-secret}") String apiSecret) {
     return new CloudinaryProfileImageClient(cloudName, apiKey, apiSecret);
   }
 }
