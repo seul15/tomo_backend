@@ -94,7 +94,8 @@ class RedisStringClientTest {
             eq("b".repeat(64)),
             eq("604800000"),
             eq("10000"),
-            eq("1")))
+            eq("1"),
+            org.mockito.ArgumentMatchers.anyString()))
         .thenReturn(1L);
     RedisStringClient client = new RedisStringClient(redisTemplate);
 

@@ -33,9 +33,7 @@ public class RedisStringClient {
                         string.match(history, '^([0-9a-f]+):([0-9a-f]+):(%d+)$')
                   end
 
-                  local currentTime = redis.call('TIME')
-                  local now = tonumber(currentTime[1]) * 1000
-                      + math.floor(tonumber(currentTime[2]) / 1000)
+                  local now = tonumber(ARGV[6])
 
                   if current == ARGV[1] then
                     if ARGV[5] == '0' then return 4 end
@@ -174,7 +172,8 @@ public class RedisStringClient {
             nextHash,
             Long.toString(ttlMillis),
             Long.toString(grace.toMillis()),
-            activeUser ? "1" : "0");
+            activeUser ? "1" : "0",
+            Long.toString(System.currentTimeMillis()));
     if (result == null) {
       throw new IllegalStateException("Redis Refresh Token 교체 결과가 없습니다.");
     }
