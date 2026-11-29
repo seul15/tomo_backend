@@ -54,7 +54,6 @@ public class ProfileImageService {
   public StoredImage uploadOrDefault(UploadFile file) {
     if (file == null) {
       if (defaultImageUrl == null || defaultImageUrl.isBlank()) {
-        LOG.error("기본 프로필 이미지 URL이 설정되지 않았습니다.");
         throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
       }
       return new StoredImage(defaultImageUrl, null);

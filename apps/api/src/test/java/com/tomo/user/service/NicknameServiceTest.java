@@ -53,7 +53,6 @@ class NicknameServiceTest {
   @Test
   @DisplayName("공백·특수기호·13자 닉네임은 거부한다")
   void rejectsInvalidFormat() {
-    // when
     // then
     for (String nickname : new String[] {"테", "토 모", "a_a", "1234567890123"}) {
       assertThatThrownBy(() -> nicknameService.validate(nickname))
@@ -67,7 +66,6 @@ class NicknameServiceTest {
   @Test
   @DisplayName("금칙어는 완전 일치와 포함 규칙을 구분하고 영문 대소문자를 무시한다")
   void appliesBlacklist() {
-    // when
     // then
     assertThatThrownBy(() -> nicknameService.validate("ADMIN3"))
         .isInstanceOfSatisfying(
@@ -142,7 +140,6 @@ class NicknameServiceTest {
     when(signupTokenProvider.verify(token))
         .thenThrow(new BusinessException(AuthErrorCode.INVALID_SIGNUP_TOKEN));
 
-    // when
     // then
     assertThatThrownBy(() -> nicknameService.checkAvailability("Bearer " + token, "집중토모"))
         .isInstanceOfSatisfying(
@@ -160,7 +157,6 @@ class NicknameServiceTest {
     when(accessTokenProvider.verify(token))
         .thenThrow(new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN));
 
-    // when
     // then
     assertThatThrownBy(() -> nicknameService.checkAvailability("Bearer " + token, "집중토모"))
         .isInstanceOfSatisfying(
@@ -176,10 +172,8 @@ class NicknameServiceTest {
     String token = tokenWithType("ACCESS");
 
     when(accessTokenProvider.verify(token)).thenReturn(new AccessTokenClaims("member", 10L));
+    when(accessSessionValidator.isValidAccessSession("member", 10L)).thenReturn(false);
 
-    // isValidAccessSession()은 기본값 false
-
-    // when
     // then
     assertThatThrownBy(() -> nicknameService.checkAvailability("Bearer " + token, "집중토모"))
         .isInstanceOfSatisfying(
@@ -199,7 +193,6 @@ class NicknameServiceTest {
     when(userRepository.findById("member")).thenReturn(Optional.of(user));
     when(user.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);
 
-    // when
     // then
     assertThatThrownBy(() -> nicknameService.checkAvailability("Bearer " + token, "집중토모"))
         .isInstanceOfSatisfying(

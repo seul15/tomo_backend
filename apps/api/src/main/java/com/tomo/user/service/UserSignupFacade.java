@@ -88,12 +88,15 @@ public class UserSignupFacade {
       throw exception;
     }
 
-    // 이미 가입 DB 트랜잭션은 커밋되었다. 실패 시 기존 소셜 로그인으로 복구한다.
+    // 가입 정보는 이미 DB에 커밋되었으므로 토큰 발급 실패 시 계정을 롤백하지 않는다.
     try {
       TokenRefreshResult tokens = loginSessionFacade.issueForActiveUser(userId);
+
+      LOG.info("회원가입 완료 및 자동 로그인 성공");
+
       return new SignupResult(tokens, nickname, image.url());
     } catch (RuntimeException exception) {
-      LOG.error("가입 완료 후 자동 로그인 토큰 발급 실패. 재로그인 필요", exception);
+      LOG.warn("회원가입 DB 반영 후 자동 로그인 실패. 소셜 재로그인 필요");
       throw exception;
     }
   }

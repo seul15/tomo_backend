@@ -59,7 +59,11 @@ public class ProfileImageCleanupScheduler {
       if (!acquired) {
         return;
       }
-      removeExpiredAssets(clock.instant().minus(UNREFERENCED_AGE));
+      int deletedCount = removeExpiredAssets(clock.instant().minus(UNREFERENCED_AGE));
+
+      if (deletedCount > 0) {
+        LOG.info("미연결 프로필 이미지 정리 완료. 삭제 처리 건수={}", deletedCount);
+      }
     } catch (InterruptedException exception) {
       Thread.currentThread().interrupt();
       LOG.warn("프로필 이미지 정리 작업 락 대기가 중단되었습니다.");
@@ -72,8 +76,9 @@ public class ProfileImageCleanupScheduler {
     }
   }
 
-  private void removeExpiredAssets(Instant cutoff) throws Exception {
+  private int removeExpiredAssets(Instant cutoff) throws Exception {
     String cursor = null;
+    int deletedCount = 0;
     do {
       CloudinaryProfileImageClient.AssetPage page = client.list(cursor);
       for (CloudinaryProfileImageClient.Asset asset : page.assets()) {
@@ -87,11 +92,14 @@ public class ProfileImageCleanupScheduler {
         }
         try {
           client.delete(asset.publicId());
+          deletedCount++;
         } catch (Exception exception) {
           LOG.warn("미연결 프로필 이미지 삭제 실패. 다음 정기 실행에서 재시도", exception);
         }
       }
       cursor = page.nextCursor();
     } while (cursor != null && !cursor.isBlank());
+
+    return deletedCount;
   }
 }

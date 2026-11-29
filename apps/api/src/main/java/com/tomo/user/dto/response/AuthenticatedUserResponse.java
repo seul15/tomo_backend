@@ -5,7 +5,7 @@ import com.tomo.user.service.model.TokenRefreshResult;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * 가입 완료 사용자의 소셜 로그인 성공 응답.
+ * 소셜 로그인 및 최초 회원가입 완료 후 반환하는 인증 응답.
  *
  * @param accessToken TOMO Access JWT
  * @param refreshToken 불투명 Refresh Token
@@ -73,7 +73,7 @@ public record AuthenticatedUserResponse(
    * @param nickname 가입 완료 닉네임
    * @param profileImageUrl 기본 이미지 또는 등록 이미지 URL
    */
-  @Schema(description = "소셜 로그인에 성공한 회원의 기본 프로필 정보")
+  @Schema(description = "로그인 또는 최초 회원가입을 완료한 회원의 기본 프로필 정보")
   public record UserInfo(
       @Schema(
               description = "TOMO 사용자 역할",

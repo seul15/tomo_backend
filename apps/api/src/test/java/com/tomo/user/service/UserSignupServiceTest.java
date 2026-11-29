@@ -100,7 +100,6 @@ class UserSignupServiceTest {
     when(user.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);
     when(userRepository.findByIdForUpdate("member")).thenReturn(Optional.of(user));
 
-    // when
     // then
     assertThatThrownBy(
             () ->
@@ -125,10 +124,8 @@ class UserSignupServiceTest {
 
     when(userRepository.findByIdForUpdate("member")).thenReturn(Optional.of(user));
     when(user.getAccountStatus()).thenReturn(AccountStatus.PENDING);
+    when(nicknameService.isAvailable("집중토모", "member")).thenReturn(false);
 
-    // 닉네임 사용 가능 여부의 기본 반환값은 false
-
-    // when
     // then
     assertThatThrownBy(
             () ->
@@ -163,7 +160,6 @@ class UserSignupServiceTest {
             AgreementType.AGE_14_OR_OLDER, DocumentPublicationStatus.APPROVED))
         .thenReturn(Optional.empty());
 
-    // when
     // then
     assertThatThrownBy(
             () ->
@@ -203,9 +199,14 @@ class UserSignupServiceTest {
               return Optional.of(version);
             });
 
-    // completePendingSignup()의 기본 반환값은 0
+    when(userRepository.completePendingSignup(
+            eq("member"),
+            eq("집중토모"),
+            eq("https://example.com/default.png"),
+            org.mockito.ArgumentMatchers.isNull(),
+            any(LocalDateTime.class)))
+        .thenReturn(0);
 
-    // when
     // then
     assertThatThrownBy(
             () ->
@@ -240,7 +241,6 @@ class UserSignupServiceTest {
             any(LocalDateTime.class)))
         .thenThrow(failure);
 
-    // when
     // then
     assertThatThrownBy(
             () ->
@@ -277,7 +277,6 @@ class UserSignupServiceTest {
             any(LocalDateTime.class)))
         .thenThrow(failure);
 
-    // when
     // then
     assertThatThrownBy(
             () ->

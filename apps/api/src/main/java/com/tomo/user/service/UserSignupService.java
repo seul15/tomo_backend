@@ -104,11 +104,7 @@ public class UserSignupService {
       DocumentVersion version =
           documentVersionRepository
               .findCurrentApproved(type, DocumentPublicationStatus.APPROVED)
-              .orElseThrow(
-                  () -> {
-                    LOG.error("가입 처리 실패. 현재 승인된 필수 약관 없음. type={}", type);
-                    return new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
-                  });
+              .orElseThrow(() -> new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR));
       records.add(UserAgreement.record(userId, version, true, now));
     }
 

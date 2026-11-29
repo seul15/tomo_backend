@@ -222,7 +222,6 @@ class UserControllerTest {
                 "집중토모",
                 "https://example.com/default.png"));
 
-    // when
     // then
     mockMvc
         .perform(
@@ -261,7 +260,6 @@ class UserControllerTest {
     MockMultipartFile second =
         new MockMultipartFile("file", "second.png", "image/png", new byte[] {2});
 
-    // when
     // then
     mockMvc
         .perform(
@@ -301,7 +299,6 @@ class UserControllerTest {
             eq("Bearer signup-jwt"), eq("집중토모"), eq(true), eq(true), eq(true), isNull()))
         .thenThrow(new MaxUploadSizeExceededException(5L * 1024 * 1024));
 
-    // when
     // then
     mockMvc
         .perform(
