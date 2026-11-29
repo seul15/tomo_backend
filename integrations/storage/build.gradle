@@ -7,4 +7,9 @@ description = 'TOMO 파일 저장 연동 모듈'
 dependencies {
     implementation 'com.google.cloud:google-cloud-storage:2.75.0'
     implementation 'com.cloudinary:cloudinary-http5:2.6.0'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    compileOnly 'com.github.spotbugs:spotbugs-annotations:4.10.5'
 }

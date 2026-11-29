@@ -7,10 +7,11 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /** Cloudinary Java SDK 호출만 담당하는 프로필 이미지 연동 클래스. */
-public class CloudinaryProfileImageClient {
+public final class CloudinaryProfileImageClient {
   private static final String FOLDER = "tomo/profile-uploads";
   private static final String PREFIX = FOLDER + "/";
   private final Cloudinary cloudinary;
@@ -23,13 +24,22 @@ public class CloudinaryProfileImageClient {
    * @param apiSecret Cloudinary API secret
    */
   public CloudinaryProfileImageClient(String cloudName, String apiKey, String apiSecret) {
-    this.cloudinary =
+    this(
         new Cloudinary(
             ObjectUtils.asMap(
                 "cloud_name", cloudName,
                 "api_key", apiKey,
                 "api_secret", apiSecret,
-                "secure", true));
+                "secure", true)));
+  }
+
+  /**
+   * Cloudinary SDK를 직접 전달받아 테스트에서 외부 통신을 대체한다.
+   *
+   * @param cloudinary Cloudinary SDK 인스턴스
+   */
+  CloudinaryProfileImageClient(Cloudinary cloudinary) {
+    this.cloudinary = Objects.requireNonNull(cloudinary);
   }
 
   /**
