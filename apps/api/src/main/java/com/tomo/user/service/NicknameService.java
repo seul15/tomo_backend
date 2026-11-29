@@ -106,18 +106,21 @@ public class NicknameService {
    */
   @Transactional(readOnly = true)
   public boolean checkAvailability(String authorization, String requestedNickname) {
-
     String token = BearerTokenExtractor.require(authorization, AuthErrorCode.INVALID_SIGNUP_TOKEN);
-
     String tokenType = readTokenTypeHint(token);
     String userId;
-    AuthErrorCode invalidTokenError;
-    AccountStatus expectedStatus;
 
     if ("SIGNUP".equals(tokenType)) {
       userId = signupTokenProvider.verify(token);
-      invalidTokenError = AuthErrorCode.INVALID_SIGNUP_TOKEN;
-      expectedStatus = AccountStatus.PENDING;
+
+      User user =
+          userRepository
+              .findById(userId)
+              .orElseThrow(() -> new BusinessException(AuthErrorCode.INVALID_SIGNUP_TOKEN));
+
+      if (user.getAccountStatus() != AccountStatus.PENDING) {
+        throw new BusinessException(AuthErrorCode.INVALID_SIGNUP_TOKEN);
+      }
 
     } else if ("ACCESS".equals(tokenType)) {
       AccessTokenClaims claims = accessTokenProvider.verify(token);
@@ -127,18 +130,9 @@ public class NicknameService {
       }
 
       userId = claims.userId();
-      invalidTokenError = AuthErrorCode.INVALID_ACCESS_TOKEN;
-      expectedStatus = AccountStatus.ACTIVE;
 
     } else {
       throw new BusinessException(AuthErrorCode.INVALID_SIGNUP_TOKEN);
-    }
-
-    User user =
-        userRepository.findById(userId).orElseThrow(() -> new BusinessException(invalidTokenError));
-
-    if (user.getAccountStatus() != expectedStatus) {
-      throw new BusinessException(invalidTokenError);
     }
 
     String nickname = validate(requestedNickname);

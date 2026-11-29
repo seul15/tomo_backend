@@ -18,6 +18,7 @@ import com.tomo.user.entity.AgreementType;
 import com.tomo.user.entity.DocumentPublicationStatus;
 import com.tomo.user.entity.DocumentVersion;
 import com.tomo.user.entity.User;
+import com.tomo.user.entity.UserAgreement;
 import com.tomo.user.repository.DocumentVersionRepository;
 import com.tomo.user.repository.UserAgreementRepository;
 import com.tomo.user.repository.UserRepository;
@@ -26,6 +27,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.EnumSet;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -78,16 +80,32 @@ class UserSignupServiceTest {
         new ProfileImageService.StoredImage("https://example.com/default.png", null));
 
     // then
+
     verify(userAgreementRepository)
         .saveAll(
-            org.mockito.ArgumentMatchers.argThat(
+            org.mockito.ArgumentMatchers.<Iterable<UserAgreement>>argThat(
                 agreements -> {
+                  EnumSet<AgreementType> savedTypes = EnumSet.noneOf(AgreementType.class);
                   int count = 0;
-                  for (Object ignored : agreements) {
+
+                  for (UserAgreement agreement : agreements) {
+                    AgreementType type = agreement.getAgreementType();
+
+                    if (type == null
+                        || !"member".equals(agreement.getUserId())
+                        || !"1".equals(agreement.getAgreedYn())
+                        || !Long.valueOf(type.ordinal() + 1L)
+                            .equals(agreement.getDocumentVersionId())) {
+                      return false;
+                    }
+
+                    savedTypes.add(type);
                     count++;
                   }
-                  return count == 3;
+
+                  return count == 3 && savedTypes.equals(EnumSet.allOf(AgreementType.class));
                 }));
+
     verify(userAgreementRepository).flush();
   }
 

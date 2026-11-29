@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.tomo.common.auth.token.SignupTokenProvider;
@@ -80,8 +81,9 @@ class UserSignupFacadeTest {
                     request.agreements().privacyAgreed(),
                     null))
         .isInstanceOf(BusinessException.class);
-    verifyNoInteractions(
-        nicknameService, profileImageService, userSignupService, loginSessionFacade);
+    verify(userSignupService).ensurePending("member");
+    verifyNoInteractions(nicknameService, profileImageService, loginSessionFacade);
+    verifyNoMoreInteractions(userSignupService);
   }
 
   @Test
@@ -137,6 +139,28 @@ class UserSignupFacadeTest {
 
     verify(userSignupService).completeSignup("member", "집중토모", image);
     verify(profileImageService, never()).deleteQuietly(image.publicId());
+  }
+
+  @Test
+  @DisplayName("가입 완료 회원은 입력이 잘못돼도 Signup Token 단계에서 거부한다")
+  void rejectsActiveUserBeforeInputValidation() {
+    // given
+    when(signupTokenProvider.verify("jwt")).thenReturn("member");
+    org.mockito.Mockito.doThrow(
+            new BusinessException(
+                com.tomo.common.auth.exception.AuthErrorCode.INVALID_SIGNUP_TOKEN))
+        .when(userSignupService)
+        .ensurePending("member");
+
+    // then
+    assertThatThrownBy(() -> facade.completeSignup("Bearer jwt", null, false, false, false, null))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(com.tomo.common.auth.exception.AuthErrorCode.INVALID_SIGNUP_TOKEN));
+
+    verifyNoInteractions(nicknameService, profileImageService, loginSessionFacade);
   }
 
   private static SignupProfileRequest validRequest() {

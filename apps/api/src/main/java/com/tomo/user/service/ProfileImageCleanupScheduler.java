@@ -49,13 +49,17 @@ public class ProfileImageCleanupScheduler {
     this.clock = clock;
   }
 
-  /** 주 1회 월요일 UTC 04:00에 실행하며, 다른 인스턴스가 실행 중이면 건너뛴다. */
+  /**
+   * 매주 월요일 UTC 04:00에 미연결 이미지를 정리한다.
+   *
+   * <p>다른 인스턴스가 실행 중이면 건너뛰고, 작업 중에는 Redisson watchdog으로 락을 유지한다.
+   */
   @Scheduled(cron = "0 0 4 * * MON", zone = "UTC")
   public void cleanUnreferencedImages() {
     RLock lock = redissonClient.getLock(LOCK_KEY);
     boolean acquired = false;
     try {
-      acquired = lock.tryLock(0, 60, TimeUnit.MINUTES);
+      acquired = lock.tryLock(0, TimeUnit.SECONDS);
       if (!acquired) {
         return;
       }

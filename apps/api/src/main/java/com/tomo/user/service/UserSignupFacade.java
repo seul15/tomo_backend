@@ -71,6 +71,9 @@ public class UserSignupFacade {
     String token = BearerTokenExtractor.require(authorization, AuthErrorCode.INVALID_SIGNUP_TOKEN);
     String userId = signupTokenProvider.verify(token);
 
+    // 가입 완료 또는 가입 불가 계정은 입력 처리 전에 거부한다.
+    userSignupService.ensurePending(userId);
+
     if (!Boolean.TRUE.equals(age14OrOlder)
         || !Boolean.TRUE.equals(termsAgreed)
         || !Boolean.TRUE.equals(privacyAgreed)) {
@@ -78,7 +81,6 @@ public class UserSignupFacade {
     }
 
     String nickname = nicknameService.validate(requestedNickname);
-    userSignupService.ensurePending(userId);
 
     ProfileImageService.StoredImage image = profileImageService.uploadOrDefault(file);
     try {

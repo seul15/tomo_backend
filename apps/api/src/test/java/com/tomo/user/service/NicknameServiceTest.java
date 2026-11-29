@@ -117,12 +117,9 @@ class NicknameServiceTest {
   void checksNicknameWithAccessToken() {
     // given
     String token = tokenWithType("ACCESS");
-    User user = mock(User.class);
 
     when(accessTokenProvider.verify(token)).thenReturn(new AccessTokenClaims("member", 10L));
     when(accessSessionValidator.isValidAccessSession("member", 10L)).thenReturn(true);
-    when(userRepository.findById("member")).thenReturn(Optional.of(user));
-    when(user.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);
 
     // when
     boolean result = nicknameService.checkAvailability("Bearer " + token, "집중토모");

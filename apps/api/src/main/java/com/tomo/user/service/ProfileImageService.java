@@ -23,7 +23,6 @@ public class ProfileImageService {
   private static final Logger LOG = LoggerFactory.getLogger(ProfileImageService.class);
   private static final long MAX_SIZE_BYTES = 5L * 1024 * 1024;
   private static final int MAX_SIDE = 4096;
-  private static final long MAX_PIXELS = 16_777_216;
 
   private final CloudinaryProfileImageClient client;
   private final String defaultImageUrl;
@@ -153,11 +152,7 @@ public class ProfileImageService {
         }
         int width = reader.getWidth(0);
         int height = reader.getHeight(0);
-        if (width < 1
-            || height < 1
-            || width > MAX_SIDE
-            || height > MAX_SIDE
-            || (long) width * height > MAX_PIXELS) {
+        if (width < 1 || height < 1 || width > MAX_SIDE || height > MAX_SIDE) {
           throw new BusinessException(UserErrorCode.INVALID_IMAGE_FILE);
         }
         int frameCount = reader.getNumImages(true);
