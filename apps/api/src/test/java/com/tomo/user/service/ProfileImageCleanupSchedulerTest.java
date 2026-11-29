@@ -2,6 +2,7 @@ package com.tomo.user.service;
 
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -88,5 +89,72 @@ class ProfileImageCleanupSchedulerTest {
     // then
     verifyNoInteractions(client, userRepository);
     verify(lock, never()).unlock();
+  }
+
+  @Test
+  @DisplayName("Cloudinary 목록이 여러 페이지이면 마지막 페이지까지 정리한다")
+  void deletesAssetsAcrossPages() throws Exception {
+    // given
+    when(redissonClient.getLock("tomo:profile-image:cleanup")).thenReturn(lock);
+    when(lock.tryLock(0, TimeUnit.SECONDS)).thenReturn(true);
+    when(lock.isHeldByCurrentThread()).thenReturn(true);
+
+    when(client.list(null))
+        .thenReturn(
+            new AssetPage(
+                List.of(
+                    new Asset("tomo/profile-uploads/first", Instant.parse("2026-11-27T00:00:00Z"))),
+                "next-page"));
+
+    when(client.list("next-page"))
+        .thenReturn(
+            new AssetPage(
+                List.of(
+                    new Asset(
+                        "tomo/profile-uploads/second", Instant.parse("2026-11-27T00:00:00Z"))),
+                null));
+
+    ProfileImageCleanupScheduler scheduler =
+        new ProfileImageCleanupScheduler(client, userRepository, redissonClient, CLOCK);
+
+    // when
+    scheduler.cleanUnreferencedImages();
+
+    // then
+    verify(client).list(null);
+    verify(client).list("next-page");
+    verify(client).delete("tomo/profile-uploads/first");
+    verify(client).delete("tomo/profile-uploads/second");
+    verify(lock).unlock();
+  }
+
+  @Test
+  @DisplayName("개별 이미지 삭제가 실패해도 다음 이미지 정리를 계속한다")
+  void continuesWhenAssetDeletionFails() throws Exception {
+    // given
+    when(redissonClient.getLock("tomo:profile-image:cleanup")).thenReturn(lock);
+    when(lock.tryLock(0, TimeUnit.SECONDS)).thenReturn(true);
+    when(lock.isHeldByCurrentThread()).thenReturn(true);
+
+    when(client.list(null))
+        .thenReturn(
+            new AssetPage(
+                List.of(
+                    new Asset("tomo/profile-uploads/failed", Instant.parse("2026-11-27T00:00:00Z")),
+                    new Asset("tomo/profile-uploads/next", Instant.parse("2026-11-27T00:00:00Z"))),
+                null));
+
+    doThrow(new java.io.IOException("삭제 실패")).when(client).delete("tomo/profile-uploads/failed");
+
+    ProfileImageCleanupScheduler scheduler =
+        new ProfileImageCleanupScheduler(client, userRepository, redissonClient, CLOCK);
+
+    // when
+    scheduler.cleanUnreferencedImages();
+
+    // then
+    verify(client).delete("tomo/profile-uploads/failed");
+    verify(client).delete("tomo/profile-uploads/next");
+    verify(lock).unlock();
   }
 }

@@ -32,7 +32,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Google·Kakao 로그인, 인증 토큰 재발급 및 로그아웃 API를 제공한다. */
+/** Google·Kakao 로그인, 닉네임 중복 확인, 토큰 재발급 및 로그아웃 API를 제공한다. */
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthController implements AuthApiDocs {

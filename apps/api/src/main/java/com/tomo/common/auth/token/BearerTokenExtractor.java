@@ -12,11 +12,11 @@ public final class BearerTokenExtractor {
   private BearerTokenExtractor() {}
 
   /**
-   * Authorization 헤더에서 서명 검증 전의 JWT 원문을 추출한다.
+   * Authorization 헤더에서 Bearer 접두사를 제거해 토큰 원문을 추출한다.
    *
    * @param authorization 요청 Authorization 헤더
    * @param errorCode 누락·형식 오류에 대응하는 인증 오류
-   * @return Bearer 접두사를 제거한 JWT 문자열
+   * @return Bearer 접두사를 제거한 토큰 문자열
    * @throws BusinessException 헤더 형식이 올바르지 않은 경우
    */
   public static String require(String authorization, ErrorCode errorCode) {

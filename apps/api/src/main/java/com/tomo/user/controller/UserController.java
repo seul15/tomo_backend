@@ -37,7 +37,7 @@ public class UserController implements UserApiDocs {
   private final UserSignupFacade userSignupFacade;
 
   /**
-   * 프로필 조회 Facade를 주입받는다.
+   * 프로필 조회와 최초 회원가입 Facade를 주입받는다.
    *
    * @param userProfileFacade 프로필 조회 Facade
    * @param userSignupFacade 가입 완료 Facade

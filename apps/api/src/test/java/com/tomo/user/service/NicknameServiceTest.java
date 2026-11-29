@@ -3,6 +3,7 @@ package com.tomo.user.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.tomo.common.auth.exception.AuthErrorCode;
@@ -126,6 +127,9 @@ class NicknameServiceTest {
 
     // then
     assertThat(result).isTrue();
+    verify(userRepository)
+        .existsByNicknameIgnoreCaseAndIdNotAndAccountStatusNot(
+            "집중토모", "member", AccountStatus.DELETE);
   }
 
   @Test

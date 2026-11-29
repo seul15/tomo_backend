@@ -18,8 +18,6 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,7 +25,6 @@ import org.springframework.transaction.annotation.Transactional;
 /** 최초 프로필, 필수 동의 세 건, ACTIVE 전환을 하나의 DB 트랜잭션으로 처리한다. */
 @Service
 public class UserSignupService {
-  private static final Logger LOG = LoggerFactory.getLogger(UserSignupService.class);
   private static final int MYSQL_DUPLICATE_KEY_ERROR_CODE = 1062;
 
   private final UserRepository userRepository;

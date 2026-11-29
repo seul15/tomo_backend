@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import com.tomo.common.auth.token.SignupTokenProvider;
 import com.tomo.common.exception.BusinessException;
+import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.user.dto.request.SignupProfileRequest;
 import com.tomo.user.service.model.TokenRefreshResult;
 import org.junit.jupiter.api.DisplayName;
@@ -80,7 +81,10 @@ class UserSignupFacadeTest {
                     request.agreements().termsAgreed(),
                     request.agreements().privacyAgreed(),
                     null))
-        .isInstanceOf(BusinessException.class);
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.INVALID_REQUEST));
     verify(userSignupService).ensurePending("member");
     verifyNoInteractions(nicknameService, profileImageService, loginSessionFacade);
     verifyNoMoreInteractions(userSignupService);
@@ -91,12 +95,14 @@ class UserSignupFacadeTest {
   void deletesNewImageWhenDatabaseFails() {
     // given
     SignupProfileRequest request = validRequest();
+    ProfileImageService.UploadFile uploadFile =
+        new ProfileImageService.UploadFile("profile.png", "image/png", new byte[] {1});
     ProfileImageService.StoredImage image =
         new ProfileImageService.StoredImage(
             "https://image.example/new.png", "tomo/profile-uploads/new");
     when(signupTokenProvider.verify("jwt")).thenReturn("member");
     when(nicknameService.validate("집중토모")).thenReturn("집중토모");
-    when(profileImageService.uploadOrDefault(null)).thenReturn(image);
+    when(profileImageService.uploadOrDefault(uploadFile)).thenReturn(image);
     org.mockito.Mockito.doThrow(new IllegalStateException("DB 오류"))
         .when(userSignupService)
         .completeSignup("member", "집중토모", image);
@@ -111,7 +117,7 @@ class UserSignupFacadeTest {
                     request.agreements().age14OrOlder(),
                     request.agreements().termsAgreed(),
                     request.agreements().privacyAgreed(),
-                    null))
+                    uploadFile))
         .isInstanceOf(IllegalStateException.class);
     verify(profileImageService).deleteQuietly("tomo/profile-uploads/new");
     verifyNoInteractions(loginSessionFacade);
@@ -121,20 +127,23 @@ class UserSignupFacadeTest {
   @DisplayName("가입 완료 후 자동 로그인 실패 시 등록 이미지를 삭제하지 않는다")
   void keepsProfileImageWhenTokenIssuanceFails() {
     // given
+    ProfileImageService.UploadFile uploadFile =
+        new ProfileImageService.UploadFile("profile.png", "image/png", new byte[] {1});
     ProfileImageService.StoredImage image =
         new ProfileImageService.StoredImage(
             "https://image.example/profile.png", "tomo/profile-uploads/profile");
 
     when(signupTokenProvider.verify("jwt")).thenReturn("member");
     when(nicknameService.validate("집중토모")).thenReturn("집중토모");
-    when(profileImageService.uploadOrDefault(null)).thenReturn(image);
+    when(profileImageService.uploadOrDefault(uploadFile)).thenReturn(image);
 
     when(loginSessionFacade.issueForActiveUser("member"))
         .thenThrow(new IllegalStateException("토큰 발급 실패"));
 
     // when
     // then
-    assertThatThrownBy(() -> facade.completeSignup("Bearer jwt", "집중토모", true, true, true, null))
+    assertThatThrownBy(
+            () -> facade.completeSignup("Bearer jwt", "집중토모", true, true, true, uploadFile))
         .isInstanceOf(IllegalStateException.class);
 
     verify(userSignupService).completeSignup("member", "집중토모", image);
