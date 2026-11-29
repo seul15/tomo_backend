@@ -1,6 +1,8 @@
 package com.tomo.user.controller;
 
 import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -38,6 +40,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @WebMvcTest(UserController.class)
 @Import({SecurityConfig.class, UserControllerTest.JwtTestConfig.class})
@@ -271,6 +274,43 @@ class UserControllerTest {
         .andExpect(jsonPath("$.error.code").value("INVALID_IMAGE_FILE"));
 
     verifyNoInteractions(userSignupFacade);
+  }
+
+  @Test
+  @DisplayName("업로드 용량 초과 예외는 413 IMAGE_FILE_TOO_LARGE를 반환한다")
+  void returnsImageTooLargeError() throws Exception {
+    // given
+    MockMultipartFile requestPart =
+        new MockMultipartFile(
+            "request",
+            "request.json",
+            MediaType.APPLICATION_JSON_VALUE,
+            """
+                    {
+                      "nickname": "집중토모",
+                      "agreements": {
+                        "age14OrOlder": true,
+                        "termsAgreed": true,
+                        "privacyAgreed": true
+                      }
+                    }
+                    """
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+    when(userSignupFacade.completeSignup(
+            eq("Bearer signup-jwt"), eq("집중토모"), eq(true), eq(true), eq(true), isNull()))
+        .thenThrow(new MaxUploadSizeExceededException(5L * 1024 * 1024));
+
+    // when
+    // then
+    mockMvc
+        .perform(
+            multipart("/api/v1/users/me/profile")
+                .file(requestPart)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer signup-jwt"))
+        .andExpect(status().is(413))
+        .andExpect(jsonPath("$.error.code").value("IMAGE_FILE_TOO_LARGE"))
+        .andExpect(jsonPath("$.meta.requestId").exists());
   }
 
   private String accessToken() {

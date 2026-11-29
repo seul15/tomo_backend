@@ -12,6 +12,7 @@ import com.tomo.user.entity.UserAgreement;
 import com.tomo.user.repository.DocumentVersionRepository;
 import com.tomo.user.repository.UserAgreementRepository;
 import com.tomo.user.repository.UserRepository;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -27,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class UserSignupService {
   private static final Logger LOG = LoggerFactory.getLogger(UserSignupService.class);
+  private static final int MYSQL_DUPLICATE_KEY_ERROR_CODE = 1062;
 
   private final UserRepository userRepository;
   private final DocumentVersionRepository documentVersionRepository;
@@ -120,9 +122,31 @@ public class UserSignupService {
       userAgreementRepository.saveAll(records);
       userAgreementRepository.flush();
     } catch (DataIntegrityViolationException exception) {
-      // 경쟁 상태에서 동일 닉네임이나 동의 이력의 UNIQUE 제약이 걸린 경우.
-      throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
+      if (isDuplicateKey(exception)) {
+        throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
+      }
+      throw exception;
     }
+  }
+
+  /**
+   * DB 예외 원인에서 MySQL 중복 키 오류를 확인한다.
+   *
+   * @param exception 데이터 무결성 예외
+   * @return 중복 키 오류가 있으면 true
+   */
+  private static boolean isDuplicateKey(Throwable exception) {
+    Throwable cause = exception;
+
+    while (cause != null) {
+      if (cause instanceof SQLException sql
+          && sql.getErrorCode() == MYSQL_DUPLICATE_KEY_ERROR_CODE) {
+        return true;
+      }
+      cause = cause.getCause();
+    }
+
+    return false;
   }
 
   private static void requirePending(User user) {

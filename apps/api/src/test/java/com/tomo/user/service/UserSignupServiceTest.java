@@ -21,6 +21,7 @@ import com.tomo.user.entity.User;
 import com.tomo.user.repository.DocumentVersionRepository;
 import com.tomo.user.repository.UserAgreementRepository;
 import com.tomo.user.repository.UserRepository;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 
 @ExtendWith(MockitoExtension.class)
 class UserSignupServiceTest {
@@ -218,6 +220,97 @@ class UserSignupServiceTest {
                     .isEqualTo(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT));
 
     verifyNoInteractions(userAgreementRepository);
+  }
+
+  @Test
+  @DisplayName("MySQL 중복 키 오류는 409 CONCURRENT_REQUEST_CONFLICT로 반환한다")
+  void handlesDuplicateKeyAsConflict() {
+    // given
+    prepareSignupForDatabaseFailure();
+
+    DataIntegrityViolationException failure =
+        new DataIntegrityViolationException(
+            "중복 키 오류", new SQLException("Duplicate entry", "23000", 1062));
+
+    when(userRepository.completePendingSignup(
+            eq("member"),
+            eq("집중토모"),
+            eq("https://example.com/default.png"),
+            org.mockito.ArgumentMatchers.isNull(),
+            any(LocalDateTime.class)))
+        .thenThrow(failure);
+
+    // when
+    // then
+    assertThatThrownBy(
+            () ->
+                service()
+                    .completeSignup(
+                        "member",
+                        "집중토모",
+                        new ProfileImageService.StoredImage(
+                            "https://example.com/default.png", null)))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT));
+
+    verifyNoInteractions(userAgreementRepository);
+  }
+
+  @Test
+  @DisplayName("외래 키 제약 오류는 동시 요청 충돌로 변환하지 않는다")
+  void doesNotTreatForeignKeyFailureAsConflict() {
+    // given
+    prepareSignupForDatabaseFailure();
+
+    DataIntegrityViolationException failure =
+        new DataIntegrityViolationException(
+            "외래 키 제약 오류", new SQLException("Cannot add or update a child row", "23000", 1452));
+
+    when(userRepository.completePendingSignup(
+            eq("member"),
+            eq("집중토모"),
+            eq("https://example.com/default.png"),
+            org.mockito.ArgumentMatchers.isNull(),
+            any(LocalDateTime.class)))
+        .thenThrow(failure);
+
+    // when
+    // then
+    assertThatThrownBy(
+            () ->
+                service()
+                    .completeSignup(
+                        "member",
+                        "집중토모",
+                        new ProfileImageService.StoredImage(
+                            "https://example.com/default.png", null)))
+        .isSameAs(failure);
+
+    verifyNoInteractions(userAgreementRepository);
+  }
+
+  private void prepareSignupForDatabaseFailure() {
+    User user = mock(User.class);
+
+    when(userRepository.findByIdForUpdate("member")).thenReturn(Optional.of(user));
+    when(user.getAccountStatus()).thenReturn(AccountStatus.PENDING);
+    when(nicknameService.isAvailable("집중토모", "member")).thenReturn(true);
+
+    when(documentVersionRepository.findCurrentApproved(
+            any(AgreementType.class), eq(DocumentPublicationStatus.APPROVED)))
+        .thenAnswer(
+            invocation -> {
+              AgreementType type = invocation.getArgument(0);
+              DocumentVersion version = mock(DocumentVersion.class);
+
+              when(version.getId()).thenReturn((long) type.ordinal() + 1);
+              when(version.getDocumentType()).thenReturn(type);
+
+              return Optional.of(version);
+            });
   }
 
   private UserSignupService service() {

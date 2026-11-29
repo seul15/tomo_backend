@@ -1,9 +1,7 @@
 package com.tomo.user.controller;
 
 import com.tomo.common.exception.BusinessException;
-import com.tomo.common.exception.ErrorCode;
 import com.tomo.common.response.CommonResponse;
-import com.tomo.common.response.ErrorResponse;
 import com.tomo.user.controller.docs.UserApiDocs;
 import com.tomo.user.dto.request.SignupProfileRequest;
 import com.tomo.user.dto.response.AuthenticatedUserResponse;
@@ -18,16 +16,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.multipart.MultipartHttpServletRequest;
 import org.springframework.web.util.WebUtils;
@@ -103,21 +98,6 @@ public class UserController implements UserApiDocs {
         AuthenticatedUserResponse.from(
             signup.tokens(), signup.nickname(), signup.profileImageUrl()),
         request.getRequestId());
-  }
-
-  /**
-   * multipart 파일 크기 제한 예외를 명세된 이미지 오류로 반환한다.
-   *
-   * @param exception 파일 크기 초과 예외
-   * @param request 현재 HTTP 요청
-   * @return 413 공통 에러 응답
-   */
-  @ExceptionHandler(MaxUploadSizeExceededException.class)
-  public ResponseEntity<ErrorResponse> handleImageSizeExceeded(
-      MaxUploadSizeExceededException exception, HttpServletRequest request) {
-    ErrorCode errorCode = UserErrorCode.IMAGE_FILE_TOO_LARGE;
-    return ResponseEntity.status(errorCode.httpStatus())
-        .body(ErrorResponse.from(errorCode, request.getRequestId()));
   }
 
   /**
