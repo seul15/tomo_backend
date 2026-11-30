@@ -6,7 +6,7 @@ import com.tomo.user.controller.docs.UserApiDocs;
 import com.tomo.user.dto.request.SignupProfileRequest;
 import com.tomo.user.dto.response.AuthenticatedUserResponse;
 import com.tomo.user.dto.response.UserProfileResponse;
-import com.tomo.user.exception.UserErrorCode;
+import com.tomo.user.exception.ProfileImageErrorCode;
 import com.tomo.user.service.ProfileImageService;
 import com.tomo.user.service.UserProfileFacade;
 import com.tomo.user.service.UserSignupFacade;
@@ -71,7 +71,7 @@ public class UserController implements UserApiDocs {
         WebUtils.getNativeRequest(request, MultipartHttpServletRequest.class);
 
     if (multipartRequest != null && multipartRequest.getFiles("file").size() > 1) {
-      throw new BusinessException(UserErrorCode.INVALID_IMAGE_FILE);
+      throw new BusinessException(ProfileImageErrorCode.INVALID_IMAGE_FILE);
     }
 
     SignupProfileRequest.Agreements agreements =
@@ -83,7 +83,7 @@ public class UserController implements UserApiDocs {
             new ProfileImageService.UploadFile(
                 file.getOriginalFilename(), file.getContentType(), file.getBytes());
       } catch (IOException exception) {
-        throw new BusinessException(UserErrorCode.INVALID_IMAGE_FILE);
+        throw new BusinessException(ProfileImageErrorCode.INVALID_IMAGE_FILE);
       }
     }
     UserSignupFacade.SignupResult signup =

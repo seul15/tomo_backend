@@ -10,6 +10,8 @@ import com.tomo.user.entity.User;
 import com.tomo.user.repository.SocialIdentityRepository;
 import com.tomo.user.repository.UserRepository;
 import java.sql.SQLException;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -84,12 +86,12 @@ public class SocialAccountService {
       socialIdentityRepository.flush();
     }
 
-    User pending = userRepository.saveAndFlush(User.createPending());
+    User pending = userRepository.saveAndFlush(new User(LocalDateTime.now(ZoneOffset.UTC)));
 
     try {
       // 소셜 이메일은 저장하지 않고 제공자 고유 ID만 연결한다.
       socialIdentityRepository.saveAndFlush(
-          SocialIdentity.link(pending.getId(), provider, subject, null));
+          new SocialIdentity(pending.getId(), provider, subject, null));
 
     } catch (DataIntegrityViolationException exception) {
       if (isDuplicateKey(exception)) {

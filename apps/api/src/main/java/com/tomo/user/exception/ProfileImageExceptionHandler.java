@@ -25,7 +25,7 @@ public class ProfileImageExceptionHandler {
   public ResponseEntity<ErrorResponse> handleMaxUploadSizeExceeded(
       MaxUploadSizeExceededException exception, HttpServletRequest request) {
 
-    UserErrorCode errorCode = UserErrorCode.IMAGE_FILE_TOO_LARGE;
+    ProfileImageErrorCode errorCode = ProfileImageErrorCode.IMAGE_FILE_TOO_LARGE;
 
     return ResponseEntity.status(errorCode.httpStatus())
         .body(ErrorResponse.from(errorCode, request.getRequestId()));

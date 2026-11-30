@@ -42,19 +42,15 @@ public class User {
 
   protected User() {}
 
-  private User(LocalDateTime createdAt) {
+  /**
+   * 가입 대기 사용자를 생성한다.
+   *
+   * @param createdAt 계정 생성 시각
+   */
+  public User(LocalDateTime createdAt) {
     this.accountStatus = AccountStatus.PENDING;
     this.createdAt = createdAt;
     this.updatedAt = createdAt;
-  }
-
-  /**
-   * 신규 소셜 인증 사용자의 가입 대기 계정을 만든다.
-   *
-   * @return 가입 대기 사용자
-   */
-  public static User createPending() {
-    return new User(LocalDateTime.now(ZoneOffset.UTC));
   }
 
   @PreUpdate

@@ -3,7 +3,7 @@ package com.tomo.user.service;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.integration.storage.CloudinaryProfileImageClient;
-import com.tomo.user.exception.UserErrorCode;
+import com.tomo.user.exception.ProfileImageErrorCode;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -60,10 +60,10 @@ public class ProfileImageService {
     byte[] bytes = file.bytes();
 
     if (bytes.length == 0) {
-      throw new BusinessException(UserErrorCode.INVALID_IMAGE_FILE);
+      throw new BusinessException(ProfileImageErrorCode.INVALID_IMAGE_FILE);
     }
     if (bytes.length > MAX_SIZE_BYTES) {
-      throw new BusinessException(UserErrorCode.IMAGE_FILE_TOO_LARGE);
+      throw new BusinessException(ProfileImageErrorCode.IMAGE_FILE_TOO_LARGE);
     }
 
     validateFile(file.filename(), file.contentType(), bytes);
@@ -72,7 +72,7 @@ public class ProfileImageService {
       return new StoredImage(result.url(), result.publicId());
     } catch (IOException | RuntimeException exception) {
       LOG.error("프로필 이미지 업로드 실패", exception);
-      throw new BusinessException(UserErrorCode.IMAGE_UPLOAD_FAILED);
+      throw new BusinessException(ProfileImageErrorCode.IMAGE_UPLOAD_FAILED);
     }
   }
 
@@ -94,9 +94,17 @@ public class ProfileImageService {
     }
   }
 
+  /**
+   * 이미지 확장자, MIME 타입, 파일 내용 및 크기를 검증한다.
+   *
+   * @param filename 원본 파일명
+   * @param contentType 요청에서 전달한 MIME 타입
+   * @param bytes 이미지 파일 바이트
+   * @throws BusinessException 지원하지 않는 형식이거나 이미지가 유효하지 않은 경우
+   */
   private static void validateFile(String filename, String contentType, byte[] bytes) {
     if (filename == null || filename.isBlank()) {
-      throw new BusinessException(UserErrorCode.UNSUPPORTED_IMAGE_FORMAT);
+      throw new BusinessException(ProfileImageErrorCode.UNSUPPORTED_IMAGE_FORMAT);
     }
     String lower = filename.toLowerCase(Locale.ROOT);
     String expected;
@@ -107,7 +115,7 @@ public class ProfileImageService {
     } else if (lower.endsWith(".webp")) {
       expected = "WEBP";
     } else {
-      throw new BusinessException(UserErrorCode.UNSUPPORTED_IMAGE_FORMAT);
+      throw new BusinessException(ProfileImageErrorCode.UNSUPPORTED_IMAGE_FORMAT);
     }
 
     String declaredMime = contentType == null ? "" : contentType.trim();
@@ -122,46 +130,46 @@ public class ProfileImageService {
               || ("WEBP".equals(expected) && "image/webp".equalsIgnoreCase(declaredMime));
 
       if (!matches) {
-        throw new BusinessException(UserErrorCode.UNSUPPORTED_IMAGE_FORMAT);
+        throw new BusinessException(ProfileImageErrorCode.UNSUPPORTED_IMAGE_FORMAT);
       }
     }
 
     if (!hasSignature(expected, bytes)) {
-      throw new BusinessException(UserErrorCode.UNSUPPORTED_IMAGE_FORMAT);
+      throw new BusinessException(ProfileImageErrorCode.UNSUPPORTED_IMAGE_FORMAT);
     }
     if ("WEBP".equals(expected) && hasWebpAnimation(bytes)
         || "PNG".equals(expected) && hasPngAnimation(bytes)) {
-      throw new BusinessException(UserErrorCode.UNSUPPORTED_IMAGE_FORMAT);
+      throw new BusinessException(ProfileImageErrorCode.UNSUPPORTED_IMAGE_FORMAT);
     }
 
     try (ImageInputStream imageStream =
         ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
       if (imageStream == null) {
-        throw new BusinessException(UserErrorCode.INVALID_IMAGE_FILE);
+        throw new BusinessException(ProfileImageErrorCode.INVALID_IMAGE_FILE);
       }
       java.util.Iterator<ImageReader> readers = ImageIO.getImageReaders(imageStream);
       if (!readers.hasNext()) {
-        throw new BusinessException(UserErrorCode.UNSUPPORTED_IMAGE_FORMAT);
+        throw new BusinessException(ProfileImageErrorCode.UNSUPPORTED_IMAGE_FORMAT);
       }
       ImageReader reader = readers.next();
       try {
         reader.setInput(imageStream);
         String decodedFormat = reader.getFormatName().toUpperCase(Locale.ROOT);
         if (!expected.equals(decodedFormat)) {
-          throw new BusinessException(UserErrorCode.UNSUPPORTED_IMAGE_FORMAT);
+          throw new BusinessException(ProfileImageErrorCode.UNSUPPORTED_IMAGE_FORMAT);
         }
         int width = reader.getWidth(0);
         int height = reader.getHeight(0);
         if (width < 1 || height < 1 || width > MAX_SIDE || height > MAX_SIDE) {
-          throw new BusinessException(UserErrorCode.INVALID_IMAGE_FILE);
+          throw new BusinessException(ProfileImageErrorCode.INVALID_IMAGE_FILE);
         }
         int frameCount = reader.getNumImages(true);
         if (frameCount != 1) {
-          throw new BusinessException(UserErrorCode.UNSUPPORTED_IMAGE_FORMAT);
+          throw new BusinessException(ProfileImageErrorCode.UNSUPPORTED_IMAGE_FORMAT);
         }
         BufferedImage decoded = reader.read(0);
         if (decoded == null) {
-          throw new BusinessException(UserErrorCode.INVALID_IMAGE_FILE);
+          throw new BusinessException(ProfileImageErrorCode.INVALID_IMAGE_FILE);
         }
       } finally {
         reader.dispose();
@@ -169,10 +177,17 @@ public class ProfileImageService {
     } catch (BusinessException exception) {
       throw exception;
     } catch (IOException | RuntimeException exception) {
-      throw new BusinessException(UserErrorCode.INVALID_IMAGE_FILE);
+      throw new BusinessException(ProfileImageErrorCode.INVALID_IMAGE_FILE);
     }
   }
 
+  /**
+   * 이미지 파일의 실제 시그니처가 예상 형식과 일치하는지 확인한다.
+   *
+   * @param format 예상 이미지 형식
+   * @param b 파일 바이트 배열
+   * @return 시그니처가 일치하면 true
+   */
   private static boolean hasSignature(String format, byte[] b) {
     if ("PNG".equals(format)) {
       return b.length >= 8
@@ -191,6 +206,12 @@ public class ProfileImageService {
     return b.length > 20 && matchAscii(b, 0, "RIFF") && matchAscii(b, 8, "WEBP");
   }
 
+  /**
+   * WebP 청크에서 애니메이션 정보를 확인한다.
+   *
+   * @param b WebP 파일 바이트 배열
+   * @return 애니메이션 정보가 포함되어 있으면 true
+   */
   private static boolean hasWebpAnimation(byte[] b) {
     // RIFF 청크를 따라가며 VP8X 애니메이션 비트 및 ANIM/ANMF만 검사한다.
     int offset = 12;
@@ -218,6 +239,12 @@ public class ProfileImageService {
     return false;
   }
 
+  /**
+   * PNG 청크에서 APNG 애니메이션 정보를 확인한다.
+   *
+   * @param b PNG 파일 바이트 배열
+   * @return 애니메이션 청크가 존재하면 true
+   */
   private static boolean hasPngAnimation(byte[] b) {
     // PNG의 유효한 청크 헤더에 위치한 acTL만 애니메이션으로 처리한다.
     int offset = 8;
@@ -239,10 +266,26 @@ public class ProfileImageService {
     return false;
   }
 
+  /**
+   * 바이트 배열에서 지정한 구간을 ASCII 문자열로 읽는다.
+   *
+   * @param bytes 원본 바이트 배열
+   * @param offset 읽기를 시작할 위치
+   * @param length 읽을 바이트 수
+   * @return ASCII 문자열
+   */
   private static String readAscii(byte[] bytes, int offset, int length) {
     return new String(bytes, offset, length, java.nio.charset.StandardCharsets.US_ASCII);
   }
 
+  /**
+   * 바이트 배열의 지정 위치에서 ASCII 문자열 일치 여부를 확인한다.
+   *
+   * @param bytes 원본 바이트 배열
+   * @param offset 비교 시작 위치
+   * @param value 비교할 문자열
+   * @return 지정 위치의 문자열이 일치하면 true
+   */
   private static boolean matchAscii(byte[] bytes, int offset, String value) {
     for (int index = 0; index < value.length(); index++) {
       if ((char) bytes[offset + index] != value.charAt(index)) {

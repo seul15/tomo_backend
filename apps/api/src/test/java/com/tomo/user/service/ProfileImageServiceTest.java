@@ -9,7 +9,7 @@ import static org.mockito.Mockito.when;
 
 import com.tomo.common.exception.BusinessException;
 import com.tomo.integration.storage.CloudinaryProfileImageClient;
-import com.tomo.user.exception.UserErrorCode;
+import com.tomo.user.exception.ProfileImageErrorCode;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import javax.imageio.ImageIO;
@@ -86,7 +86,8 @@ class ProfileImageServiceTest {
                         file.getOriginalFilename(), file.getContentType(), file.getBytes())))
         .isInstanceOfSatisfying(
             BusinessException.class,
-            ex -> assertThat(ex.getErrorCode()).isEqualTo(UserErrorCode.INVALID_IMAGE_FILE));
+            ex ->
+                assertThat(ex.getErrorCode()).isEqualTo(ProfileImageErrorCode.INVALID_IMAGE_FILE));
     verifyNoInteractions(client);
   }
 
@@ -108,7 +109,9 @@ class ProfileImageServiceTest {
                         file.getOriginalFilename(), file.getContentType(), file.getBytes())))
         .isInstanceOfSatisfying(
             BusinessException.class,
-            ex -> assertThat(ex.getErrorCode()).isEqualTo(UserErrorCode.IMAGE_FILE_TOO_LARGE));
+            ex ->
+                assertThat(ex.getErrorCode())
+                    .isEqualTo(ProfileImageErrorCode.IMAGE_FILE_TOO_LARGE));
     verifyNoInteractions(client);
   }
 
@@ -132,7 +135,9 @@ class ProfileImageServiceTest {
                         file.getOriginalFilename(), file.getContentType(), file.getBytes())))
         .isInstanceOfSatisfying(
             BusinessException.class,
-            ex -> assertThat(ex.getErrorCode()).isEqualTo(UserErrorCode.UNSUPPORTED_IMAGE_FORMAT));
+            ex ->
+                assertThat(ex.getErrorCode())
+                    .isEqualTo(ProfileImageErrorCode.UNSUPPORTED_IMAGE_FORMAT));
     verifyNoInteractions(client);
   }
 
@@ -155,7 +160,8 @@ class ProfileImageServiceTest {
                     new ProfileImageService.UploadFile("photo.png", "image/png", bytes)))
         .isInstanceOfSatisfying(
             BusinessException.class,
-            ex -> assertThat(ex.getErrorCode()).isEqualTo(UserErrorCode.IMAGE_UPLOAD_FAILED));
+            ex ->
+                assertThat(ex.getErrorCode()).isEqualTo(ProfileImageErrorCode.IMAGE_UPLOAD_FAILED));
   }
 
   @ParameterizedTest
@@ -208,7 +214,7 @@ class ProfileImageServiceTest {
             BusinessException.class,
             exception ->
                 assertThat(exception.getErrorCode())
-                    .isEqualTo(UserErrorCode.UNSUPPORTED_IMAGE_FORMAT));
+                    .isEqualTo(ProfileImageErrorCode.UNSUPPORTED_IMAGE_FORMAT));
 
     verifyNoInteractions(client);
   }
@@ -233,7 +239,8 @@ class ProfileImageServiceTest {
         .isInstanceOfSatisfying(
             BusinessException.class,
             exception ->
-                assertThat(exception.getErrorCode()).isEqualTo(UserErrorCode.INVALID_IMAGE_FILE));
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(ProfileImageErrorCode.INVALID_IMAGE_FILE));
 
     verifyNoInteractions(client);
   }

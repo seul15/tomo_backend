@@ -34,7 +34,7 @@ class CategoryPersistenceTest {
   @DisplayName("신규 카테고리는 AUTO_INCREMENT ID를 발급받아 저장되고 사용자별 이름 존재 여부를 조회한다")
   void savesCategoryWithAutoIncrementId() {
     // given
-    User user = userRepository.saveAndFlush(User.createPending());
+    User user = userRepository.saveAndFlush(new User(LocalDateTime.now(ZoneOffset.UTC)));
 
     // when
     Category saved = categoryRepository.saveAndFlush(new Category(user.getId(), "전공"));
@@ -50,7 +50,7 @@ class CategoryPersistenceTest {
   @DisplayName("같은 사용자가 동일한 이름의 카테고리를 중복 저장하면 유니크 제약 위반이 발생한다")
   void rejectsDuplicateCategoryForSameUser() {
     // given
-    User user = userRepository.saveAndFlush(User.createPending());
+    User user = userRepository.saveAndFlush(new User(LocalDateTime.now(ZoneOffset.UTC)));
     categoryRepository.saveAndFlush(new Category(user.getId(), "전공"));
 
     // when
@@ -65,8 +65,8 @@ class CategoryPersistenceTest {
   @DisplayName("서로 다른 사용자는 동일한 이름의 카테고리를 각각 저장할 수 있다")
   void allowsSameCategoryNameForDifferentUsers() {
     // given
-    User firstUser = userRepository.saveAndFlush(User.createPending());
-    User secondUser = userRepository.saveAndFlush(User.createPending());
+    User firstUser = userRepository.saveAndFlush(new User(LocalDateTime.now(ZoneOffset.UTC)));
+    User secondUser = userRepository.saveAndFlush(new User(LocalDateTime.now(ZoneOffset.UTC)));
 
     // when
     Category firstSaved = categoryRepository.saveAndFlush(new Category(firstUser.getId(), "전공"));
@@ -83,8 +83,8 @@ class CategoryPersistenceTest {
   @DisplayName("사용자의 카테고리 목록을 삽입 순서나 이름 순서와 무관하게 ID 오름차순으로 조회한다")
   void findsAllCategoriesByUserIdOrderedByIdAsc() {
     // given
-    User owner = userRepository.saveAndFlush(User.createPending());
-    User otherUser = userRepository.saveAndFlush(User.createPending());
+    User owner = userRepository.saveAndFlush(new User(LocalDateTime.now(ZoneOffset.UTC)));
+    User otherUser = userRepository.saveAndFlush(new User(LocalDateTime.now(ZoneOffset.UTC)));
 
     LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
     entityManager
@@ -124,7 +124,7 @@ class CategoryPersistenceTest {
   @DisplayName("카테고리 스냅샷을 조회하고 소유자·직전 이름·직전 수정 시각이 일치할 때만 이름을 갱신한다")
   void findsSnapshotAndUpdatesCategoryName() {
     // given
-    User owner = userRepository.saveAndFlush(User.createPending());
+    User owner = userRepository.saveAndFlush(new User(LocalDateTime.now(ZoneOffset.UTC)));
     Category saved = categoryRepository.saveAndFlush(new Category(owner.getId(), "전공"));
     Long categoryId = saved.getId();
     LocalDateTime initialUpdatedAt = saved.getUpdatedAt();
@@ -155,8 +155,8 @@ class CategoryPersistenceTest {
   @DisplayName("소유자 ID가 일치하는 경우에만 카테고리를 삭제하고 삭제된 건수를 반환한다")
   void deletesCategoryByIdAndUserId() {
     // given
-    User owner = userRepository.saveAndFlush(User.createPending());
-    User otherUser = userRepository.saveAndFlush(User.createPending());
+    User owner = userRepository.saveAndFlush(new User(LocalDateTime.now(ZoneOffset.UTC)));
+    User otherUser = userRepository.saveAndFlush(new User(LocalDateTime.now(ZoneOffset.UTC)));
     Category saved = categoryRepository.saveAndFlush(new Category(owner.getId(), "전공"));
     Long categoryId = saved.getId();
     entityManager.clear();

@@ -44,32 +44,21 @@ public class SocialIdentity {
 
   protected SocialIdentity() {}
 
-  private SocialIdentity(
-      String userId,
-      SocialProvider provider,
-      String providerSubject,
-      String email,
-      LocalDateTime linkedAt) {
+  /**
+   * 소셜 인증 정보를 생성한다.
+   *
+   * @param userId 사용자 ID
+   * @param provider 소셜 제공자
+   * @param providerSubject 소셜 사용자 식별값
+   * @param email 이메일
+   */
+  public SocialIdentity(
+      String userId, SocialProvider provider, String providerSubject, String email) {
     this.userId = userId;
     this.provider = provider;
     this.providerSubject = providerSubject;
     this.email = email;
-    this.linkedAt = linkedAt;
-  }
-
-  /**
-   * 사용자 계정에 소셜 인증 정보를 연결한다.
-   *
-   * @param userId 사용자 ID
-   * @param provider 소셜 인증 제공자
-   * @param providerSubject 제공자 사용자 식별값
-   * @param email 제공자 이메일(선택)
-   * @return 생성할 소셜 인증 정보
-   */
-  public static SocialIdentity link(
-      String userId, SocialProvider provider, String providerSubject, String email) {
-    return new SocialIdentity(
-        userId, provider, providerSubject, email, LocalDateTime.now(ZoneOffset.UTC));
+    this.linkedAt = LocalDateTime.now(ZoneOffset.UTC);
   }
 
   public Long getId() {

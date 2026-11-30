@@ -206,6 +206,6 @@ public class LoginSessionService implements AccessSessionValidator {
       throw new BusinessException(AuthErrorCode.SOCIAL_LOGIN_FORBIDDEN);
     }
 
-    return loginSessionRepository.saveAndFlush(LoginSession.create(userId, now, expiresAt));
+    return loginSessionRepository.saveAndFlush(new LoginSession(userId, now, expiresAt));
   }
 }

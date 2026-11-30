@@ -20,19 +20,7 @@ public enum UserErrorCode implements ErrorCode {
   ACCOUNT_DELETION_FORBIDDEN(403, "다른 사용자의 계정을 탈퇴시킬 권한이 없습니다."),
 
   /** 이미 탈퇴 처리된 회원입니다. */
-  ACCOUNT_ALREADY_WITHDRAWN(409, "이미 탈퇴 처리된 회원입니다."),
-
-  /** 이미지 파일이 없거나 파일 내용이 손상된 경우. */
-  INVALID_IMAGE_FILE(400, "이미지 파일이 유효하지 않습니다."),
-
-  /** 이미지 크기가 5MiB를 넘은 경우. */
-  IMAGE_FILE_TOO_LARGE(413, "이미지 파일 크기가 허용 용량을 초과했습니다."),
-
-  /** 지원하지 않는 이미지 형식 또는 애니메이션 파일인 경우. */
-  UNSUPPORTED_IMAGE_FORMAT(415, "지원하지 않는 이미지 형식입니다."),
-
-  /** Cloudinary 업로드에 실패한 경우. */
-  IMAGE_UPLOAD_FAILED(500, "이미지 저장 중 오류가 발생했습니다.");
+  ACCOUNT_ALREADY_WITHDRAWN(409, "이미 탈퇴 처리된 회원입니다.");
 
   private final int httpStatus;
   private final String message;

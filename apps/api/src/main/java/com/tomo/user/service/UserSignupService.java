@@ -102,7 +102,12 @@ public class UserSignupService {
           documentVersionRepository
               .findCurrentApproved(type, DocumentPublicationStatus.APPROVED)
               .orElseThrow(() -> new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR));
-      records.add(UserAgreement.record(userId, version, true, now));
+
+      if (version.getId() == null || version.getDocumentType() != type) {
+        throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
+      }
+
+      records.add(new UserAgreement(userId, type, version.getId(), true, now));
     }
 
     try {

@@ -8,6 +8,7 @@ import com.tomo.user.entity.User;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,7 +27,7 @@ class TodoPersistenceTest {
   @DisplayName("Flyway 스키마에 To-do를 저장하고 소유자 조건으로 조회한다")
   void savesAndFindsOwnedTodo() {
     // given
-    User user = User.createPending();
+    User user = new User(LocalDateTime.now(ZoneOffset.UTC));
     entityManager.persist(user);
     entityManager.flush();
     LocalDateTime now = LocalDateTime.of(2026, 11, 13, 12, 0);
@@ -64,7 +65,7 @@ class TodoPersistenceTest {
   @DisplayName("삭제된 To-do는 일반 조회에서 제외하고 원본 행은 보존한다")
   void excludesDeletedTodoWithoutRemovingHistory() {
     // given
-    User user = User.createPending();
+    User user = new User(LocalDateTime.now(ZoneOffset.UTC));
     entityManager.persist(user);
     entityManager.flush();
     LocalDateTime now = LocalDateTime.of(2026, 11, 13, 12, 0);

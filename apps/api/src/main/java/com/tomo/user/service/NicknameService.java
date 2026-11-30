@@ -171,6 +171,12 @@ public class NicknameService {
     }
   }
 
+  /**
+   * 클래스패스의 금칙어 파일을 읽어 검증 규칙 목록을 생성한다.
+   *
+   * @return 변경할 수 없는 금칙어 규칙 목록
+   * @throws IllegalStateException 금칙어 파일 형식이 잘못되었거나 읽을 수 없는 경우
+   */
   private static List<Rule> loadBlacklist() {
     List<Rule> rules = new ArrayList<>();
     try (BufferedReader reader =
@@ -209,12 +215,26 @@ public class NicknameService {
     return List.copyOf(rules);
   }
 
+  /** 금칙어의 비교 방식을 나타낸다. */
   private enum MatchType {
     EXACT,
     CONTAINS
   }
 
+  /**
+   * 금칙어와 적용할 비교 방식을 보관한다.
+   *
+   * @param keyword NFC 정규화 및 소문자 변환을 마친 금칙어
+   * @param matchType 완전 일치 또는 포함 비교 방식
+   */
   private record Rule(String keyword, MatchType matchType) {
+
+    /**
+     * 닉네임이 금칙어 규칙에 해당하는지 확인한다.
+     *
+     * @param nickname 검증할 소문자 닉네임
+     * @return 금칙어 규칙과 일치하면 true
+     */
     private boolean matches(String nickname) {
       return matchType == MatchType.EXACT ? nickname.equals(keyword) : nickname.contains(keyword);
     }

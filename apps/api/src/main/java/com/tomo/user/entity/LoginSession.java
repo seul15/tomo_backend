@@ -28,29 +28,17 @@ public class LoginSession {
 
   protected LoginSession() {}
 
-  private LoginSession(String userId, LocalDateTime issuedAt, LocalDateTime expiresAt) {
+  /**
+   * 로그인 세션을 생성한다.
+   *
+   * @param userId 사용자 ID
+   * @param issuedAt 발급 시각
+   * @param expiresAt 만료 시각
+   */
+  public LoginSession(String userId, LocalDateTime issuedAt, LocalDateTime expiresAt) {
     this.userId = userId;
     this.issuedAt = issuedAt;
     this.expiresAt = expiresAt;
-  }
-
-  /**
-   * 현재 기기에 대한 로그인 세션을 생성한다.
-   *
-   * @param userId 세션 소유 사용자 ID
-   * @param issuedAt 발급 시각(UTC)
-   * @param expiresAt 만료 시각(UTC)
-   * @return 로그인 세션
-   * @throws IllegalArgumentException 만료 시각이 발급 시각보다 이전인 경우
-   */
-  public static LoginSession create(
-      String userId, LocalDateTime issuedAt, LocalDateTime expiresAt) {
-
-    if (expiresAt.isBefore(issuedAt)) {
-      throw new IllegalArgumentException("세션 만료 시각은 발급 시각보다 이전일 수 없다.");
-    }
-
-    return new LoginSession(userId, issuedAt, expiresAt);
   }
 
   public Long getId() {

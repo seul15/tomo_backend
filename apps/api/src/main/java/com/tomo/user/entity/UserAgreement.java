@@ -10,7 +10,6 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.LocalDateTime;
-import java.util.Objects;
 
 /** user_agreement 테이블에 대응하는 회원 가입 동의 이력. */
 @Entity
@@ -46,7 +45,16 @@ public class UserAgreement {
 
   protected UserAgreement() {}
 
-  private UserAgreement(
+  /**
+   * 사용자 약관 동의 이력을 생성한다.
+   *
+   * @param userId 사용자 ID
+   * @param agreementType 동의 유형
+   * @param documentVersionId 약관 문서 버전 ID
+   * @param agreed 동의 여부
+   * @param agreedAt 동의 시각
+   */
+  public UserAgreement(
       String userId,
       AgreementType agreementType,
       Long documentVersionId,
@@ -57,26 +65,6 @@ public class UserAgreement {
     this.documentVersionId = documentVersionId;
     this.agreedYn = agreed ? AGREED : NOT_AGREED;
     this.agreedAt = agreedAt;
-  }
-
-  /**
-   * 문서 버전과 일치하는 동의 유형으로 동의 이력을 생성한다.
-   *
-   * @param userId 사용자 ID
-   * @param documentVersion 저장된 동의 대상 문서 버전
-   * @param agreed 동의 여부
-   * @param agreedAt 동의 처리 시각
-   * @return 동의 이력 엔티티
-   * @throws NullPointerException 문서 또는 문서 버전 ID가 없는 경우
-   */
-  public static UserAgreement record(
-      String userId, DocumentVersion documentVersion, boolean agreed, LocalDateTime agreedAt) {
-    Objects.requireNonNull(documentVersion);
-
-    Long documentVersionId = Objects.requireNonNull(documentVersion.getId());
-
-    return new UserAgreement(
-        userId, documentVersion.getDocumentType(), documentVersionId, agreed, agreedAt);
   }
 
   public Long getId() {

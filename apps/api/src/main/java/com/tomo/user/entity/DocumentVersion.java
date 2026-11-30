@@ -11,7 +11,6 @@ import jakarta.persistence.Lob;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.LocalDate;
-import java.util.Objects;
 
 /** document_versions 테이블에 대응하는 약관 문서 버전. */
 @Entity
@@ -47,7 +46,16 @@ public class DocumentVersion {
 
   protected DocumentVersion() {}
 
-  private DocumentVersion(
+  /**
+   * 약관 문서 버전을 생성한다.
+   *
+   * @param documentType 문서 종류
+   * @param version 문서 버전
+   * @param body 문서 본문
+   * @param effectiveDate 시행일
+   * @param publicationStatus 게시 상태
+   */
+  public DocumentVersion(
       AgreementType documentType,
       String version,
       String body,
@@ -58,32 +66,6 @@ public class DocumentVersion {
     this.body = body;
     this.effectiveDate = effectiveDate;
     this.publicationStatus = publicationStatus;
-  }
-
-  /**
-   * 명시된 버전과 게시 상태의 문서를 생성한다.
-   *
-   * @param type 문서 종류
-   * @param version 문서 버전
-   * @param body 본문
-   * @param effectiveDate 시행일
-   * @param status 게시 상태
-   * @return 문서 버전 엔티티
-   */
-  public static DocumentVersion create(
-      AgreementType type,
-      String version,
-      String body,
-      LocalDate effectiveDate,
-      DocumentPublicationStatus status) {
-
-    Objects.requireNonNull(type);
-    Objects.requireNonNull(version);
-    Objects.requireNonNull(body);
-    Objects.requireNonNull(effectiveDate);
-    Objects.requireNonNull(status);
-
-    return new DocumentVersion(type, version, body, effectiveDate, status);
   }
 
   public Long getId() {

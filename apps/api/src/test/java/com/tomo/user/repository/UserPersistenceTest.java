@@ -45,7 +45,7 @@ class UserPersistenceTest {
   @DisplayName("신규 사용자는 저장 시 UUID를 발급받고 가입 대기 상태로 저장된다")
   void savesPendingUser() {
     // given
-    User user = User.createPending();
+    User user = new User(LocalDateTime.now(ZoneOffset.UTC));
 
     // when
     User savedUser = userRepository.saveAndFlush(user);
@@ -63,9 +63,9 @@ class UserPersistenceTest {
   @DisplayName("제공자와 식별값으로 연결된 소셜 계정을 조회한다")
   void findsSocialIdentity() {
     // given
-    User user = userRepository.saveAndFlush(User.createPending());
+    User user = userRepository.saveAndFlush(new User(LocalDateTime.now(ZoneOffset.UTC)));
     socialIdentityRepository.saveAndFlush(
-        SocialIdentity.link(user.getId(), SocialProvider.GOOGLE, "google-subject", null));
+        new SocialIdentity(user.getId(), SocialProvider.GOOGLE, "google-subject", null));
 
     // when
     entityManager.clear();
@@ -82,12 +82,12 @@ class UserPersistenceTest {
   @DisplayName("하나의 사용자는 여러 기기의 로그인 세션을 가질 수 있다")
   void supportsMultipleSessions() {
     // given
-    User user = userRepository.saveAndFlush(User.createPending());
+    User user = userRepository.saveAndFlush(new User(LocalDateTime.now(ZoneOffset.UTC)));
     LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
 
     // when
-    loginSessionRepository.saveAndFlush(LoginSession.create(user.getId(), now, now.plusHours(1)));
-    loginSessionRepository.saveAndFlush(LoginSession.create(user.getId(), now, now.plusHours(1)));
+    loginSessionRepository.saveAndFlush(new LoginSession(user.getId(), now, now.plusHours(1)));
+    loginSessionRepository.saveAndFlush(new LoginSession(user.getId(), now, now.plusHours(1)));
 
     entityManager.clear();
 
@@ -99,10 +99,10 @@ class UserPersistenceTest {
   @DisplayName("약관 문서 버전과 사용자 동의 이력은 기존 데이터 모델로 저장된다")
   void savesAgreementWithDocumentVersion() {
     // given
-    User user = userRepository.saveAndFlush(User.createPending());
+    User user = userRepository.saveAndFlush(new User(LocalDateTime.now(ZoneOffset.UTC)));
     DocumentVersion document =
         documentVersionRepository.saveAndFlush(
-            DocumentVersion.create(
+            new DocumentVersion(
                 AgreementType.TERMS_AGREED,
                 "1.0",
                 "테스트 약관 본문",
@@ -111,7 +111,12 @@ class UserPersistenceTest {
 
     // when
     userAgreementRepository.saveAndFlush(
-        UserAgreement.record(user.getId(), document, true, LocalDateTime.now(ZoneOffset.UTC)));
+        new UserAgreement(
+            user.getId(),
+            document.getDocumentType(),
+            document.getId(),
+            true,
+            LocalDateTime.now(ZoneOffset.UTC)));
 
     entityManager.clear();
 
@@ -130,14 +135,13 @@ class UserPersistenceTest {
   @DisplayName("로그인 세션은 소유자가 일치할 때만 DB에서 삭제된다")
   void deletesOnlyOwnedLoginSession() {
     // given
-    User owner = userRepository.saveAndFlush(User.createPending());
-    User otherUser = userRepository.saveAndFlush(User.createPending());
+    User owner = userRepository.saveAndFlush(new User(LocalDateTime.now(ZoneOffset.UTC)));
+    User otherUser = userRepository.saveAndFlush(new User(LocalDateTime.now(ZoneOffset.UTC)));
 
     LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
 
     LoginSession session =
-        loginSessionRepository.saveAndFlush(
-            LoginSession.create(owner.getId(), now, now.plusHours(1)));
+        loginSessionRepository.saveAndFlush(new LoginSession(owner.getId(), now, now.plusHours(1)));
 
     Long sessionId = session.getId();
 
@@ -160,11 +164,10 @@ class UserPersistenceTest {
   @DisplayName("Repository UPDATE로 로그인 세션의 만료 시각을 갱신한다")
   void updatesSessionExpirationUsingRepository() {
     // given
-    User user = userRepository.saveAndFlush(User.createPending());
+    User user = userRepository.saveAndFlush(new User(LocalDateTime.now(ZoneOffset.UTC)));
     LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
     LoginSession session =
-        loginSessionRepository.saveAndFlush(
-            LoginSession.create(user.getId(), now, now.plusDays(1)));
+        loginSessionRepository.saveAndFlush(new LoginSession(user.getId(), now, now.plusDays(1)));
     Long sessionId = session.getId();
     LocalDateTime newExpiresAt = now.plusDays(7);
 

@@ -124,7 +124,7 @@ class LoginSessionConcurrencyIntegrationTest {
             Duration.ofHours(1),
             Duration.ofDays(7));
 
-    User user = userRepository.saveAndFlush(User.createPending());
+    User user = userRepository.saveAndFlush(new User(LocalDateTime.now(ZoneOffset.UTC)));
     userId = user.getId();
     transactionTemplate.executeWithoutResult(
         status ->
@@ -140,7 +140,7 @@ class LoginSessionConcurrencyIntegrationTest {
     LocalDateTime issuedAt = LocalDateTime.ofInstant(now, ZoneOffset.UTC);
     LocalDateTime expiresAt = issuedAt.plusDays(2);
     LoginSession session =
-        loginSessionRepository.saveAndFlush(LoginSession.create(userId, issuedAt, expiresAt));
+        loginSessionRepository.saveAndFlush(new LoginSession(userId, issuedAt, expiresAt));
     sessionId = session.getId();
     initialRefreshToken = refreshTokenService.issue(sessionId, expiresAt);
   }
