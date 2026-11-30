@@ -309,6 +309,73 @@ class UserSignupServiceTest {
     verifyNoInteractions(userAgreementRepository);
   }
 
+  @Test
+  @DisplayName("약관 문서 버전 ID가 없으면 가입을 거부한다")
+  void rejectsMissingDocumentVersionId() {
+    // given
+    User user = mock(User.class);
+    when(userRepository.findByIdForUpdate("member")).thenReturn(Optional.of(user));
+    when(user.getAccountStatus()).thenReturn(AccountStatus.PENDING);
+    when(nicknameService.isAvailable("집중토모", "member")).thenReturn(true);
+
+    DocumentVersion version = mock(DocumentVersion.class);
+    when(documentVersionRepository.findCurrentApproved(
+            AgreementType.AGE_14_OR_OLDER, DocumentPublicationStatus.APPROVED))
+        .thenReturn(Optional.of(version));
+
+    // when & then
+    assertThatThrownBy(
+            () ->
+                service()
+                    .completeSignup(
+                        "member",
+                        "집중토모",
+                        new ProfileImageService.StoredImage(
+                            "https://example.com/default.png", null)))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(CommonErrorCode.INTERNAL_SERVER_ERROR));
+
+    verifyNoInteractions(userAgreementRepository);
+  }
+
+  @Test
+  @DisplayName("약관 문서 유형이 일치하지 않으면 가입을 거부한다")
+  void rejectsMismatchedAgreementType() {
+    // given
+    User user = mock(User.class);
+    when(userRepository.findByIdForUpdate("member")).thenReturn(Optional.of(user));
+    when(user.getAccountStatus()).thenReturn(AccountStatus.PENDING);
+    when(nicknameService.isAvailable("집중토모", "member")).thenReturn(true);
+
+    DocumentVersion version = mock(DocumentVersion.class);
+    when(version.getId()).thenReturn(1L);
+    when(version.getDocumentType()).thenReturn(AgreementType.TERMS_AGREED);
+
+    when(documentVersionRepository.findCurrentApproved(
+            AgreementType.AGE_14_OR_OLDER, DocumentPublicationStatus.APPROVED))
+        .thenReturn(Optional.of(version));
+
+    // when & then
+    assertThatThrownBy(
+            () ->
+                service()
+                    .completeSignup(
+                        "member",
+                        "집중토모",
+                        new ProfileImageService.StoredImage(
+                            "https://example.com/default.png", null)))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(CommonErrorCode.INTERNAL_SERVER_ERROR));
+
+    verifyNoInteractions(userAgreementRepository);
+  }
+
   private void prepareSignupForDatabaseFailure() {
     User user = mock(User.class);
 

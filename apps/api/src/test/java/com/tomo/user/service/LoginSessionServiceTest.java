@@ -285,4 +285,20 @@ class LoginSessionServiceTest {
 
     verifyNoInteractions(loginSessionRepository);
   }
+
+  @Test
+  @DisplayName("세션 만료 시각이 발급 시각보다 이후가 아니면 생성하지 않는다")
+  void rejectsInvalidSessionExpiration() {
+    // given
+    LocalDateTime now = LocalDateTime.ofInstant(NOW, ZoneOffset.UTC);
+
+    // when & then
+    assertThatThrownBy(() -> service.createForActiveUser(USER_ID, now))
+        .isInstanceOf(IllegalArgumentException.class);
+
+    assertThatThrownBy(() -> service.createForActiveUser(USER_ID, now.minusSeconds(1)))
+        .isInstanceOf(IllegalArgumentException.class);
+
+    verifyNoInteractions(userRepository, loginSessionRepository);
+  }
 }
