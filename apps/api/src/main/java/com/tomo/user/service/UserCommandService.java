@@ -7,12 +7,12 @@ import com.tomo.user.entity.AccountStatus;
 import com.tomo.user.entity.SocialIdentity;
 import com.tomo.user.entity.SocialProvider;
 import com.tomo.user.entity.User;
+import com.tomo.user.exception.MySqlDuplicateKeyDetector;
 import com.tomo.user.exception.UserErrorCode;
 import com.tomo.user.repository.SocialIdentityRepository;
 import com.tomo.user.repository.UserAgreementRepository;
 import com.tomo.user.repository.UserRepository;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
-import java.sql.SQLException;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -28,7 +28,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class UserCommandService {
   private static final Logger LOG = LoggerFactory.getLogger(UserCommandService.class);
-  private static final int MYSQL_DUPLICATE_KEY_ERROR_CODE = 1062;
   private final UserRepository userRepository;
   private final SocialIdentityRepository socialIdentityRepository;
   private final UserAgreementRepository userAgreementRepository;
@@ -120,7 +119,7 @@ public class UserCommandService {
         throw new BusinessException(CommonErrorCode.RESOURCE_CONFLICT);
       }
     } catch (DataIntegrityViolationException exception) {
-      if (isDuplicateKey(exception)) {
+      if (MySqlDuplicateKeyDetector.isDuplicateKey(exception)) {
         throw new BusinessException(CommonErrorCode.RESOURCE_CONFLICT);
       }
       throw exception;
@@ -247,18 +246,6 @@ public class UserCommandService {
     if (user.getAccountStatus() != AccountStatus.ACTIVE) {
       throw new BusinessException(UserErrorCode.ACCOUNT_DELETION_FORBIDDEN);
     }
-  }
-
-  private static boolean isDuplicateKey(Throwable exception) {
-    Throwable cause = exception;
-    while (cause != null) {
-      if (cause instanceof SQLException sql
-          && sql.getErrorCode() == MYSQL_DUPLICATE_KEY_ERROR_CODE) {
-        return true;
-      }
-      cause = cause.getCause();
-    }
-    return false;
   }
 
   /**

@@ -5,8 +5,6 @@ import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.deser.std.StdDeserializer;
-import com.tomo.common.exception.BusinessException;
-import com.tomo.common.exception.CommonErrorCode;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.io.IOException;
 
@@ -33,32 +31,6 @@ public record UserWithdrawalRequest(
             requiredMode = Schema.RequiredMode.NOT_REQUIRED,
             accessMode = Schema.AccessMode.WRITE_ONLY)
         String codeVerifier) {
-
-  /**
-   * 필수 인가 코드가 비어 있지 않은지 확인한다.
-   *
-   * @return 인가 코드
-   * @throws BusinessException 인가 코드가 없거나 공백인 경우
-   */
-  public String authorizationCodeValue() {
-    if (authorizationCode == null || authorizationCode.isBlank()) {
-      throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
-    }
-    return authorizationCode;
-  }
-
-  /**
-   * PKCE 검증값을 반환한다. 형식은 기존 Google 인증 로직에서 검증한다.
-   *
-   * @return 검증값 또는 null
-   * @throws BusinessException 전달된 검증값이 공백인 경우
-   */
-  public String codeVerifierValue() {
-    if (codeVerifier != null && codeVerifier.isBlank()) {
-      throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
-    }
-    return codeVerifier;
-  }
 
   /** 탈퇴 요청의 문자열 필드에 대한 암시적 타입 변환을 차단한다. */
   static final class Deserializer extends StdDeserializer<UserWithdrawalRequest> {

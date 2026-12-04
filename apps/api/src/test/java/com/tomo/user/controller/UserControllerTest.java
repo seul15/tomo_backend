@@ -31,6 +31,8 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -414,6 +416,34 @@ class UserControllerTest {
         .andExpect(jsonPath("$.meta.timestamp").isNotEmpty());
 
     verify(userProfileFacade).updateProfile(USER_ID, "NewTomo", false, null);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{}",
+        "{\"authorizationCode\":null}",
+        "{\"authorizationCode\":\" \"}",
+        "{\"authorizationCode\":\"new-code\",\"codeVerifier\":\" \"}"
+      })
+  @DisplayName("인가 코드 누락·공백 또는 PKCE 공백은 탈퇴 Facade 호출 전에 거부한다")
+  void rejectsInvalidWithdrawalRequest(String body) throws Exception {
+    // given
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+
+    // when
+    ResultActions result =
+        mockMvc.perform(
+            post(PATH + "/withdrawal")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
+    verifyNoInteractions(userWithdrawalFacade);
   }
 
   private String accessToken() {

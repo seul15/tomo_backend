@@ -213,6 +213,27 @@ class UserCommandServiceTest {
                 assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.RESOURCE_CONFLICT));
   }
 
+  @Test
+  @DisplayName("MySQL 중복 키가 아닌 무결성 예외는 닉네임 충돌로 변환하지 않는다")
+  void preservesNonDuplicateIntegrityViolation() {
+    // given
+    User user = activeUser();
+    when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
+    when(nicknameService.validate("NewTomo")).thenReturn("NewTomo");
+    when(nicknameService.isAvailable("NewTomo", USER_ID)).thenReturn(true);
+    DataIntegrityViolationException failure =
+        new DataIntegrityViolationException(
+            "foreign key violation", new SQLException("foreign key violation", "23000", 1452));
+    when(userRepository.updateActiveProfile(USER_ID, "NewTomo", "old-url", "old-id", NOW))
+        .thenThrow(failure);
+
+    // when
+    Throwable thrown = catchThrowable(() -> service.updateProfile(USER_ID, "NewTomo", null));
+
+    // then
+    assertThat(thrown).isSameAs(failure);
+  }
+
   private User activeUser() {
     User user = mock(User.class);
     when(user.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);

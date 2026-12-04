@@ -9,11 +9,11 @@ import com.tomo.user.entity.DocumentPublicationStatus;
 import com.tomo.user.entity.DocumentVersion;
 import com.tomo.user.entity.User;
 import com.tomo.user.entity.UserAgreement;
+import com.tomo.user.exception.MySqlDuplicateKeyDetector;
 import com.tomo.user.repository.DocumentVersionRepository;
 import com.tomo.user.repository.UserAgreementRepository;
 import com.tomo.user.repository.UserRepository;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
-import java.sql.SQLException;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -26,8 +26,6 @@ import org.springframework.transaction.annotation.Transactional;
 /** 최초 프로필, 필수 동의 세 건, ACTIVE 전환을 하나의 DB 트랜잭션으로 처리한다. */
 @Service
 public class UserSignupService {
-  private static final int MYSQL_DUPLICATE_KEY_ERROR_CODE = 1062;
-
   private final UserRepository userRepository;
   private final DocumentVersionRepository documentVersionRepository;
   private final UserAgreementRepository userAgreementRepository;
@@ -122,31 +120,11 @@ public class UserSignupService {
       userAgreementRepository.saveAll(records);
       userAgreementRepository.flush();
     } catch (DataIntegrityViolationException exception) {
-      if (isDuplicateKey(exception)) {
+      if (MySqlDuplicateKeyDetector.isDuplicateKey(exception)) {
         throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
       }
       throw exception;
     }
-  }
-
-  /**
-   * DB 예외 원인에서 MySQL 중복 키 오류를 확인한다.
-   *
-   * @param exception 데이터 무결성 예외
-   * @return 중복 키 오류가 있으면 true
-   */
-  private static boolean isDuplicateKey(Throwable exception) {
-    Throwable cause = exception;
-
-    while (cause != null) {
-      if (cause instanceof SQLException sql
-          && sql.getErrorCode() == MYSQL_DUPLICATE_KEY_ERROR_CODE) {
-        return true;
-      }
-      cause = cause.getCause();
-    }
-
-    return false;
   }
 
   private static void requirePending(User user) {

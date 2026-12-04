@@ -49,7 +49,7 @@ public class UserController implements UserApiDocs {
   /**
    * 프로필 조회, 최초 회원가입 및 회원 변경 Facade를 주입받는다.
    *
-   * @param userProfileFacade 프로필 조회 Facade
+   * @param userProfileFacade 프로필 조회·수정 Facade
    * @param userSignupFacade 가입 완료 Facade
    * @param userWithdrawalFacade 회원 탈퇴 Facade
    */
@@ -151,6 +151,7 @@ public class UserController implements UserApiDocs {
    * @param body 탈퇴용 소셜 OAuth 인증 정보
    * @param request 요청 식별자용 HTTP 요청
    * @return data 없는 공통 성공 응답
+   * @throws BusinessException 인증 정보, 로그인 세션 또는 탈퇴 요청이 유효하지 않은 경우
    */
   @Override
   @PostMapping(
@@ -168,11 +169,14 @@ public class UserController implements UserApiDocs {
         || !userId.equals(claims.userId())) {
       throw new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN);
     }
-    if (body == null) {
+    if (body == null
+        || body.authorizationCode() == null
+        || body.authorizationCode().isBlank()
+        || (body.codeVerifier() != null && body.codeVerifier().isBlank())) {
       throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
     }
     userWithdrawalFacade.withdraw(
-        userId, claims.loginSessionId(), body.authorizationCodeValue(), body.codeVerifierValue());
+        userId, claims.loginSessionId(), body.authorizationCode(), body.codeVerifier());
     return CommonResponse.successWithoutData(request.getRequestId());
   }
 
