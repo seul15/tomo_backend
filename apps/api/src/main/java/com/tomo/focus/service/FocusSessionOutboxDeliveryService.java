@@ -55,7 +55,7 @@ public class FocusSessionOutboxDeliveryService {
   }
 
   /**
-   * 사용자 → 세션 잠금 아래 최신 상태를 확인하고 Redis 동기화 및 완료 기록을 수행한다.
+   * 사용자 → Outbox → 세션 순서로 잠금을 획득해 최신 상태를 확인하고 Redis 동기화 및 완료 기록을 수행한다.
    *
    * @param claim 선점된 Outbox 정보
    * @throws IllegalStateException Outbox 또는 연결된 사용자 데이터가 유효하지 않은 경우

@@ -213,8 +213,8 @@ class UserControllerTest {
             "request.json",
             MediaType.APPLICATION_JSON_VALUE,
             """
-                        {"nickname":"집중토모","agreements":{"age14OrOlder":true,"termsAgreed":true,"privacyAgreed":true}}
-                        """
+                            {"nickname":"집중토모","agreements":{"age14OrOlder":true,"termsAgreed":true,"privacyAgreed":true}}
+                            """
                 .getBytes(StandardCharsets.UTF_8));
     when(userSignupFacade.completeSignup(
             eq("Bearer signup-jwt"), eq("집중토모"), eq(true), eq(true), eq(true), isNull()))
@@ -245,15 +245,15 @@ class UserControllerTest {
             "request.json",
             MediaType.APPLICATION_JSON_VALUE,
             """
-                            {
-                              "nickname": "집중토모",
-                              "agreements": {
-                                "age14OrOlder": true,
-                                "termsAgreed": true,
-                                "privacyAgreed": true
-                              }
-                            }
-                            """
+                                {
+                                  "nickname": "집중토모",
+                                  "agreements": {
+                                    "age14OrOlder": true,
+                                    "termsAgreed": true,
+                                    "privacyAgreed": true
+                                  }
+                                }
+                                """
                 .getBytes(StandardCharsets.UTF_8));
 
     MockMultipartFile first =
@@ -286,15 +286,15 @@ class UserControllerTest {
             "request.json",
             MediaType.APPLICATION_JSON_VALUE,
             """
-                            {
-                              "nickname": "집중토모",
-                              "agreements": {
-                                "age14OrOlder": true,
-                                "termsAgreed": true,
-                                "privacyAgreed": true
-                              }
-                            }
-                            """
+                                {
+                                  "nickname": "집중토모",
+                                  "agreements": {
+                                    "age14OrOlder": true,
+                                    "termsAgreed": true,
+                                    "privacyAgreed": true
+                                  }
+                                }
+                                """
                 .getBytes(StandardCharsets.UTF_8));
 
     when(userSignupFacade.completeSignup(
@@ -443,6 +443,55 @@ class UserControllerTest {
     result
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
+    verifyNoInteractions(userWithdrawalFacade);
+  }
+
+  @Test
+  @DisplayName("프로필 수정 JSON 파트의 Content-Type이 올바르지 않으면 415 INVALID_REQUEST를 반환한다")
+  void rejectsUnsupportedProfileRequestPartContentType() throws Exception {
+    // given
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+    MockMultipartFile body =
+        new MockMultipartFile(
+            "request",
+            "request.json",
+            MediaType.TEXT_PLAIN_VALUE,
+            "{\"nickname\":\"NewTomo\"}".getBytes(StandardCharsets.UTF_8));
+
+    // when
+    ResultActions result =
+        mockMvc.perform(
+            multipart(HttpMethod.PATCH, PATH + "/profile")
+                .file(body)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken()));
+
+    // then
+    result
+        .andExpect(status().isUnsupportedMediaType())
+        .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"))
+        .andExpect(jsonPath("$.meta.requestId").exists());
+    verifyNoInteractions(userProfileFacade);
+  }
+
+  @Test
+  @DisplayName("탈퇴 요청 Content-Type이 올바르지 않으면 415 INVALID_REQUEST를 반환한다")
+  void rejectsUnsupportedWithdrawalContentType() throws Exception {
+    // given
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+
+    // when
+    ResultActions result =
+        mockMvc.perform(
+            post(PATH + "/withdrawal")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken())
+                .contentType(MediaType.TEXT_PLAIN)
+                .content("{\"authorizationCode\":\"new-code\"}"));
+
+    // then
+    result
+        .andExpect(status().isUnsupportedMediaType())
+        .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"))
+        .andExpect(jsonPath("$.meta.requestId").exists());
     verifyNoInteractions(userWithdrawalFacade);
   }
 

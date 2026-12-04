@@ -652,6 +652,7 @@ public interface UserApiDocs {
                     - 409 RESOURCE_CONFLICT: 닉네임 중복 또는 동시 변경 충돌.
                     - 413 IMAGE_FILE_TOO_LARGE: 5 MiB 초과.
                     - 415 UNSUPPORTED_IMAGE_FORMAT: 지원하지 않는 포맷 또는 애니메이션.
+                    - 415 INVALID_REQUEST: 요청 또는 JSON 파트의 Content-Type이 지원되지 않는 경우.
                     - 500 IMAGE_UPLOAD_FAILED / INTERNAL_SERVER_ERROR: 외부 저장 또는 서버 처리 실패.
                     """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
@@ -819,7 +820,7 @@ public interface UserApiDocs {
                 })),
     @ApiResponse(
         responseCode = "415",
-        description = "지원하지 않는 이미지",
+        description = "지원하지 않는 이미지 형식 또는 요청 Content-Type",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -834,6 +835,22 @@ public interface UserApiDocs {
                                                   "error": {
                                                     "code": "UNSUPPORTED_IMAGE_FORMAT",
                                                     "message": "지원하지 않는 이미지 형식입니다."
+                                                  },
+                                                  "meta": {
+                                                    "requestId": "example-request-id",
+                                                    "timestamp": "2026-12-04T00:00:00Z"
+                                                  }
+                                                }
+                                                """),
+                  @ExampleObject(
+                      name = "INVALID_REQUEST",
+                      value =
+                          """
+                                                {
+                                                  "success": false,
+                                                  "error": {
+                                                    "code": "INVALID_REQUEST",
+                                                    "message": "요청 필드 또는 도메인 검증 조건이 올바르지 않습니다."
                                                   },
                                                   "meta": {
                                                     "requestId": "example-request-id",
@@ -943,6 +960,7 @@ public interface UserApiDocs {
                     - 403 ACCOUNT_DELETION_FORBIDDEN: 소셜 인증 실패, 다른 소셜 계정 또는 탈퇴 권한 없음.
                     - 409 ACCOUNT_ALREADY_WITHDRAWN / CONCURRENT_REQUEST_CONFLICT: 탈퇴 상태 또는 중복 요청 충돌.
                     - 이미 탈퇴한 계정의 토큰은 인증 필터에서 먼저 401로 거부될 수 있습니다.
+                    - 415 INVALID_REQUEST: 지원하지 않는 요청 Content-Type.
                     - 500 INTERNAL_SERVER_ERROR: 외부 연결 해제·DB 처리 등 서버 실패.
                     """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
@@ -1075,6 +1093,31 @@ public interface UserApiDocs {
                                                   "error": {
                                                     "code": "CONCURRENT_REQUEST_CONFLICT",
                                                     "message": "동일한 리소스에 대한 요청이 동시에 처리되어 충돌이 발생했습니다."
+                                                  },
+                                                  "meta": {
+                                                    "requestId": "example-request-id",
+                                                    "timestamp": "2026-12-04T00:00:00Z"
+                                                  }
+                                                }
+                                                """)
+                })),
+    @ApiResponse(
+        responseCode = "415",
+        description = "지원하지 않는 요청 Content-Type",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "INVALID_REQUEST",
+                      value =
+                          """
+                                                {
+                                                  "success": false,
+                                                  "error": {
+                                                    "code": "INVALID_REQUEST",
+                                                    "message": "요청 필드 또는 도메인 검증 조건이 올바르지 않습니다."
                                                   },
                                                   "meta": {
                                                     "requestId": "example-request-id",

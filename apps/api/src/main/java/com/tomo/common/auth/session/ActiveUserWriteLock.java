@@ -3,7 +3,12 @@ package com.tomo.common.auth.session;
 import com.tomo.common.auth.exception.AuthErrorCode;
 import com.tomo.common.exception.BusinessException;
 
-/** 사용자별 DB 변경을 직렬화하는 공통 인증 잠금 계약. */
+/**
+ * 사용자별 DB 변경을 직렬화하는 공통 인증 잠금 계약.
+ *
+ * <p>회원 탈퇴와 다른 도메인의 쓰기 요청이 경합하지 않도록 사용자 행 잠금을 제공한다. 호출자는 쓰기 트랜잭션을 시작한 상태에서 사용해야 하며, 사용자 행을 다른 도메인의
+ * 데이터보다 먼저 잠가야 한다.
+ */
 public interface ActiveUserWriteLock {
   /**
    * 상위 업무 트랜잭션이 끝날 때까지 사용자 행을 잠근다.

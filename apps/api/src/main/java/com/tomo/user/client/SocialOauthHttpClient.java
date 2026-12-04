@@ -20,7 +20,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
-/** 소셜 제공자에 토큰 교환 및 사용자 정보 조회 HTTP 요청을 보낸다. */
+/** 소셜 제공자의 토큰 교환·사용자 정보 조회·계정 연결 해제 HTTP 요청을 처리한다. */
 @Component
 public class SocialOauthHttpClient {
   private static final Logger LOG = LoggerFactory.getLogger(SocialOauthHttpClient.class);

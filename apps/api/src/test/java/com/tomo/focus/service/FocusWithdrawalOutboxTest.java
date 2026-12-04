@@ -1,5 +1,7 @@
 package com.tomo.focus.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -64,6 +66,7 @@ class FocusWithdrawalOutboxTest {
     when(activeUserWriteLock.lockExistingUser("user-id")).thenReturn(false);
     when(outboxRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(event));
     when(sessionRepository.findByIdForUpdate("session_1")).thenReturn(Optional.empty());
+    when(redisClient.deleteSession("session_1", "7")).thenReturn(true);
 
     // when
     deliveryService.deliver(CLAIM);
@@ -103,6 +106,7 @@ class FocusWithdrawalOutboxTest {
     when(activeUserWriteLock.lockExistingUser("user-id")).thenReturn(true);
     when(outboxRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(event));
     when(sessionRepository.findByIdForUpdate("session_1")).thenReturn(Optional.empty());
+    when(redisClient.deleteSession("session_1", "7")).thenReturn(true);
     when(outboxRepository.markCompleted(10L, "claim-token", NOW)).thenReturn(1);
 
     // when
@@ -112,6 +116,27 @@ class FocusWithdrawalOutboxTest {
     verify(redisClient).deleteSession("session_1", "7");
     verify(outboxRepository).markCompleted(10L, "claim-token", NOW);
     verify(outboxRepository, never()).delete(event);
+  }
+
+  @Test
+  @DisplayName("Redis 삭제 중 예외가 발생하면 탈퇴 Outbox를 제거하거나 완료하지 않는다")
+  void preservesWithdrawalEventWhenRedisFails() {
+    // given
+    FocusSessionOutbox event = event();
+    when(outboxRepository.findPayloadById(10L)).thenReturn(Optional.of(PAYLOAD));
+    when(activeUserWriteLock.lockExistingUser("user-id")).thenReturn(false);
+    when(outboxRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(event));
+    when(sessionRepository.findByIdForUpdate("session_1")).thenReturn(Optional.empty());
+    when(redisClient.deleteSession("session_1", "7"))
+        .thenThrow(new IllegalStateException("Redis unavailable"));
+
+    // when
+    Throwable thrown = catchThrowable(() -> deliveryService.deliver(CLAIM));
+
+    // then
+    assertThat(thrown).isInstanceOf(IllegalStateException.class);
+    verify(outboxRepository, never()).delete(event);
+    verify(outboxRepository, never()).markCompleted(10L, "claim-token", NOW);
   }
 
   private FocusSessionOutbox event() {
