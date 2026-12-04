@@ -32,7 +32,12 @@ class UserProfileFacadeTest {
 
   @BeforeEach
   void setUp() {
-    facade = new UserProfileFacade(userProfileQueryService, socialIdentityQueryService);
+    facade =
+        new UserProfileFacade(
+            userProfileQueryService,
+            socialIdentityQueryService,
+            org.mockito.Mockito.mock(UserCommandService.class),
+            org.mockito.Mockito.mock(ProfileImageService.class));
   }
 
   @Test

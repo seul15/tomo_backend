@@ -13,6 +13,7 @@ import com.tomo.todo.service.model.TodoListResult;
 import com.tomo.todo.service.model.TodoListStatus;
 import com.tomo.todo.service.query.TodoCalendarQuery;
 import com.tomo.todo.service.query.TodoListQuery;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Collection;
@@ -51,6 +52,7 @@ public class TodoQueryService implements TodoFocusQueryService {
    * @param todoRepository To-do 저장소
    * @param todoAccessService To-do 소유권 및 존재 검증 서비스
    */
+  @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
   public TodoQueryService(TodoRepository todoRepository, TodoAccessService todoAccessService) {
     this.todoRepository = todoRepository;
     this.todoAccessService = todoAccessService;

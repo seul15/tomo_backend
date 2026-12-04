@@ -14,6 +14,47 @@ import org.springframework.data.repository.query.Param;
 /** 사용자 영속성 접근 계약. */
 public interface UserRepository extends JpaRepository<User, String> {
   /**
+   * 잠금 조회한 활성 회원의 최종 프로필 값을 저장한다.
+   *
+   * @param userId 회원 ID
+   * @param nickname 최종 닉네임
+   * @param imageUrl 최종 이미지 URL
+   * @param publicId 최종 업로드 식별자
+   * @param updatedAt 수정 시각(UTC)
+   * @return 변경 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      """
+      update User u set u.nickname = :nickname, u.profileImage = :imageUrl,
+          u.profileImagePublicId = :publicId, u.updatedAt = :updatedAt
+      where u.id = :userId and u.accountStatus = com.tomo.user.entity.AccountStatus.ACTIVE
+      """)
+  int updateActiveProfile(
+      @Param("userId") String userId,
+      @Param("nickname") String nickname,
+      @Param("imageUrl") String imageUrl,
+      @Param("publicId") String publicId,
+      @Param("updatedAt") LocalDateTime updatedAt);
+
+  /**
+   * 회원 ID는 유지하고 개인정보를 초기화하여 DELETE 상태로 전환한다.
+   *
+   * @param userId 회원 ID
+   * @param updatedAt 탈퇴 시각(UTC)
+   * @return 변경 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      """
+      update User u set u.nickname = null, u.profileImage = null, u.profileImagePublicId = null,
+          u.accountStatus = com.tomo.user.entity.AccountStatus.DELETE, u.updatedAt = :updatedAt
+      where u.id = :userId and u.accountStatus = com.tomo.user.entity.AccountStatus.ACTIVE
+      """)
+  int withdrawActiveUser(
+      @Param("userId") String userId, @Param("updatedAt") LocalDateTime updatedAt);
+
+  /**
    * 로그인 중 계정 상태를 일관되게 확인하기 위해 회원 행을 잠근다.
    *
    * @param userId 조회할 사용자 ID

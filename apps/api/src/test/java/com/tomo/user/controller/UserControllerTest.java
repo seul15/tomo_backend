@@ -20,6 +20,7 @@ import com.tomo.user.exception.UserErrorCode;
 import com.tomo.user.service.LoginSessionService;
 import com.tomo.user.service.UserProfileFacade;
 import com.tomo.user.service.UserSignupFacade;
+import com.tomo.user.service.UserWithdrawalFacade;
 import com.tomo.user.service.model.TokenRefreshResult;
 import com.tomo.user.service.model.UserProfileResult;
 import io.jsonwebtoken.Jwts;
@@ -58,6 +59,7 @@ class UserControllerTest {
   @MockitoBean private LoginSessionService loginSessionService;
   @MockitoBean private UserProfileFacade userProfileFacade;
   @MockitoBean private UserSignupFacade userSignupFacade;
+  @MockitoBean private UserWithdrawalFacade userWithdrawalFacade;
 
   @Test
   @DisplayName("유효한 JWT로 본인의 계정 및 프로필을 조회한다")
@@ -308,6 +310,92 @@ class UserControllerTest {
         .andExpect(status().is(413))
         .andExpect(jsonPath("$.error.code").value("IMAGE_FILE_TOO_LARGE"))
         .andExpect(jsonPath("$.meta.requestId").exists());
+  }
+
+  @Test
+  @DisplayName("탈퇴 API는 기존 Access Token의 세션과 신규 인가 코드를 전달하고 data를 생략한다")
+  void withdrawsAuthenticatedUser() throws Exception {
+    // given
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+
+    // when
+    mockMvc
+        .perform(
+            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                    PATH + "/withdrawal")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"authorizationCode\":\"new-code\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.data").doesNotExist());
+
+    // then
+    org.mockito.Mockito.verify(userWithdrawalFacade)
+        .withdraw(USER_ID, SESSION_ID, "new-code", null);
+  }
+
+  @Test
+  @DisplayName("회원 탈퇴에는 기존 Access Token 인증이 필요하다")
+  void rejectsUnauthenticatedWithdrawal() throws Exception {
+    // when
+    // then
+    mockMvc
+        .perform(
+            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                    PATH + "/withdrawal")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"authorizationCode\":\"new-code\"}"))
+        .andExpect(status().isUnauthorized());
+    org.mockito.Mockito.verifyNoInteractions(userWithdrawalFacade);
+  }
+
+  @Test
+  @DisplayName("PATCH 프로필의 문자열 Boolean은 거부한다")
+  void rejectsCoercedResetValue() throws Exception {
+    // given
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+    MockMultipartFile body =
+        new MockMultipartFile(
+            "request",
+            "",
+            "application/json",
+            "{\"resetProfileImage\":\"true\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+    // when
+    // then
+    mockMvc
+        .perform(
+            multipart(org.springframework.http.HttpMethod.PATCH, PATH + "/profile")
+                .file(body)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken()))
+        .andExpect(status().isBadRequest());
+    org.mockito.Mockito.verifyNoInteractions(userProfileFacade);
+  }
+
+  @Test
+  @DisplayName("PATCH 프로필에서 닉네임만 전달하면 나머지 필드를 유지하도록 위임한다")
+  void updatesNicknameOnly() throws Exception {
+    // given
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+    MockMultipartFile body =
+        new MockMultipartFile(
+            "request",
+            "",
+            "application/json",
+            "{\"nickname\":\"NewTomo\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+    // when
+    mockMvc
+        .perform(
+            multipart(org.springframework.http.HttpMethod.PATCH, PATH + "/profile")
+                .file(body)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data").doesNotExist());
+
+    // then
+    org.mockito.Mockito.verify(userProfileFacade).updateProfile(USER_ID, "NewTomo", false, null);
   }
 
   private String accessToken() {

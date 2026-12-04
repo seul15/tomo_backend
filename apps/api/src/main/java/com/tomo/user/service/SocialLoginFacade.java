@@ -7,9 +7,11 @@ import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.user.client.SocialProviderClient;
 import com.tomo.user.entity.AccountStatus;
 import com.tomo.user.entity.SocialProvider;
+import com.tomo.user.exception.UserErrorCode;
 import com.tomo.user.service.SocialAccountService.Account;
 import com.tomo.user.service.model.SocialLoginResult;
 import com.tomo.user.service.model.TokenRefreshResult;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Duration;
 import java.util.EnumMap;
 import java.util.List;
@@ -42,6 +44,7 @@ public final class SocialLoginFacade {
    * @param defaultImageUrl 기본 프로필 이미지 URL
    * @throws IllegalStateException 동일한 소셜 제공자 클라이언트가 중복 등록된 경우
    */
+  @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
   public SocialLoginFacade(
       List<SocialProviderClient> providerClients,
       SocialAccountService socialAccountService,
@@ -84,6 +87,36 @@ public final class SocialLoginFacade {
   }
 
   /**
+   * 기존 OAuth 클라이언트 선택을 재사용하되 회원 생성과 TOMO 토큰 발급은 하지 않는다.
+   *
+   * @param provider DB의 소셜 제공자
+   * @param subject DB의 소셜 고유 사용자 ID
+   * @param authorizationCode 탈퇴용 인가 코드
+   * @param codeVerifier Google PKCE 검증값. Kakao는 null
+   * @throws BusinessException 소셜 본인 확인 또는 연결 해제에 실패한 경우
+   */
+  public void verifyAndDisconnect(
+      SocialProvider provider, String subject, String authorizationCode, String codeVerifier) {
+    try {
+      getClient(provider).verifyAndDisconnect(authorizationCode, codeVerifier, subject);
+    } catch (BusinessException exception) {
+      if (exception.getErrorCode() == AuthErrorCode.OAUTH_AUTHENTICATION_FAILED) {
+        throw new BusinessException(UserErrorCode.ACCOUNT_DELETION_FORBIDDEN);
+      }
+      throw exception;
+    }
+  }
+
+  private SocialProviderClient getClient(SocialProvider provider) {
+    SocialProviderClient client = clients.get(provider);
+    if (client == null) {
+      LOG.warn("소셜 인증 실패. 제공자 클라이언트가 등록되지 않음. provider={}", provider);
+      throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
+    }
+    return client;
+  }
+
+  /**
    * 소셜 제공자의 인증 결과를 회원 상태에 따라 처리한다.
    *
    * <p>PENDING 회원에게는 가입 전용 토큰만 발급하고, ACTIVE 회원에게는 기존 로그인 세션 발급 기능을 사용한다. BAN 회원은 로그인을 거부한다.
@@ -98,12 +131,7 @@ public final class SocialLoginFacade {
    */
   private SocialLoginResult login(
       SocialProvider provider, String authorizationCode, String codeVerifier) {
-    SocialProviderClient client = clients.get(provider);
-    if (client == null) {
-      LOG.warn("소셜 로그인 실패. 제공자 클라이언트가 등록되지 않음. provider={}", provider);
-      throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
-    }
-
+    SocialProviderClient client = getClient(provider);
     SocialProviderClient.Identity identity =
         client.authenticateAuthorizationCode(authorizationCode, codeVerifier);
 

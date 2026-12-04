@@ -14,11 +14,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 공부 카테고리의 생성·수정·삭제를 수행한다. */
 @Service
-public class CategoryCommandService {
+public class CategoryCommandService implements CategoryWithdrawalService {
   private static final Logger LOG = LoggerFactory.getLogger(CategoryCommandService.class);
 
   /** 카테고리 이름 최대 길이. */
@@ -40,6 +41,17 @@ public class CategoryCommandService {
       CategoryRepository categoryRepository, CategoryTodoSyncPort categoryTodoSyncPort) {
     this.categoryRepository = categoryRepository;
     this.categoryTodoSyncPort = categoryTodoSyncPort;
+  }
+
+  /**
+   * 회원 탈퇴에 포함되는 일괄 물리 삭제. 기존 일반 삭제 API와 구분한다.
+   *
+   * @param userId 탈퇴 사용자 ID
+   */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void deleteAllByUserId(String userId) {
+    categoryRepository.deleteAllByUserId(userId);
   }
 
   /**

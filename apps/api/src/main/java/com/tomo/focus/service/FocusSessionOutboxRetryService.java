@@ -3,6 +3,7 @@ package com.tomo.focus.service;
 import com.tomo.focus.entity.FocusSessionOutbox;
 import com.tomo.focus.entity.FocusSessionOutboxStatus;
 import com.tomo.focus.repository.FocusSessionOutboxRepository;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -23,6 +24,7 @@ public class FocusSessionOutboxRetryService {
    * @param outboxRepository 집중 세션 Outbox 저장소
    * @param clock UTC 기준 시계
    */
+  @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
   public FocusSessionOutboxRetryService(
       FocusSessionOutboxRepository outboxRepository, Clock clock) {
     this.outboxRepository = outboxRepository;
@@ -34,17 +36,14 @@ public class FocusSessionOutboxRetryService {
    *
    * @param claim 선점된 Outbox 정보
    * @param error 예외 유형명
-   * @throws IllegalStateException 실패한 Outbox 작업을 찾을 수 없거나 갱신하지 못한 경우
+   * @throws IllegalStateException 실패한 Outbox 작업을 갱신하지 못한 경우
    */
   @Transactional
   public void recordFailure(
       FocusSessionOutboxClaimService.FocusSessionOutboxClaim claim, String error) {
     LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.MILLIS);
-    FocusSessionOutbox outbox =
-        outboxRepository
-            .findById(claim.outboxId())
-            .orElseThrow(() -> new IllegalStateException("실패한 집중 세션 Outbox가 없습니다."));
-    if (!claim.claimToken().equals(outbox.getClaimToken())) {
+    FocusSessionOutbox outbox = outboxRepository.findByIdForUpdate(claim.outboxId()).orElse(null);
+    if (outbox == null || !claim.claimToken().equals(outbox.getClaimToken())) {
       return;
     }
     int retryCount = outbox.getRetryCount() + 1;

@@ -801,7 +801,6 @@ class FocusSessionPersistenceTest {
         focusIntervalRepository,
         new FocusSessionOutboxPublisher(focusSessionOutboxRepository, new ObjectMapper()),
         new UserFocusSessionLockServiceImpl(userRepository),
-        userRepository,
         Clock.fixed(now.toInstant(ZoneOffset.UTC), ZoneOffset.UTC));
   }
 }

@@ -43,7 +43,9 @@ class TodoFacadeTest {
 
   @BeforeEach
   void setUp() {
-    facade = new TodoFacade(todoCommandService, todoQueryService, categoryTodoQueryService);
+    facade =
+        new TodoFacade(
+            todoCommandService, todoQueryService, categoryTodoQueryService, userId -> true);
   }
 
   @Test
@@ -399,5 +401,27 @@ class TodoFacadeTest {
             exception ->
                 assertThat(exception.getErrorCode()).isEqualTo(AuthErrorCode.INVALID_ACCESS_TOKEN));
     verifyNoInteractions(todoQueryService);
+  }
+
+  @Test
+  @DisplayName("탈퇴 회원의 To-do 생성은 DB 변경 전에 거부한다")
+  void rejectsWithdrawnUserWrite() {
+    // given
+    TodoFacade guarded =
+        new TodoFacade(
+            todoCommandService, todoQueryService, categoryTodoQueryService, userId -> false);
+    CreateTodoCommand command =
+        new CreateTodoCommand(USER_ID, "학습", "전공", TodoPriority.HIGH, DUE_DATE, 60, null);
+
+    // when
+    Throwable thrown = catchThrowable(() -> guarded.createTodo(command));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(AuthErrorCode.INVALID_ACCESS_TOKEN));
+    verifyNoInteractions(categoryTodoQueryService, todoCommandService);
   }
 }

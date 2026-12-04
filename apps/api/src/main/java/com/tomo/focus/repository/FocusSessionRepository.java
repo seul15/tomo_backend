@@ -170,4 +170,33 @@ public interface FocusSessionRepository extends JpaRepository<FocusSession, Stri
       @Param("todoId") Long todoId,
       @Param("updatedAt") LocalDateTime updatedAt,
       @Param("terminalStatuses") Collection<FocusSessionStatus> terminalStatuses);
+
+  /**
+   * 탈퇴 회원의 집중 세션 ID 목록을 조회한다.
+   *
+   * @param userId 탈퇴 사용자 ID
+   * @return 집중 세션 ID 목록
+   */
+  @Query("select s.id from FocusSession s where s.userId = :userId")
+  List<String> findSessionIdsByUserId(@Param("userId") String userId);
+
+  /**
+   * 탈퇴 회원의 모든 집중 세션을 배타 잠금으로 조회한다.
+   *
+   * @param userId 탈퇴 사용자 ID
+   * @return 집중 세션 목록
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select s from FocusSession s where s.userId = :userId order by s.id")
+  List<FocusSession> findAllByUserIdForUpdate(@Param("userId") String userId);
+
+  /**
+   * 탈퇴 회원의 데이터를 물리 삭제한다.
+   *
+   * @param userId 탈퇴 사용자 ID
+   * @return 삭제된 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query("delete from FocusSession s where s.userId = :userId")
+  int deleteAllByUserId(@Param("userId") String userId);
 }

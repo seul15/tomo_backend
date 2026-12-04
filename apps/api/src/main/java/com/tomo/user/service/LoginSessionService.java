@@ -13,6 +13,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -208,4 +209,39 @@ public class LoginSessionService implements AccessSessionValidator {
 
     return loginSessionRepository.saveAndFlush(new LoginSession(userId, now, expiresAt));
   }
+
+  /**
+   * 사용자 행 잠금 아래 현재 세션을 검증하고 해당 회원의 모든 로그인 세션을 삭제한다.
+   *
+   * @param userId 탈퇴 사용자 ID
+   * @param sessionId 현재 로그인 세션 ID
+   * @return Redis 폐기에 필요한 삭제 전 세션 식별자와 만료 시각
+   * @throws BusinessException 세션이 유효하지 않거나 삭제 수가 일치하지 않는 경우
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public List<DeletedSession> invalidateAllForWithdrawal(String userId, long sessionId) {
+    List<LoginSession> sessions = loginSessionRepository.findAllByUserIdForUpdate(userId);
+    LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+    if (sessions.stream()
+        .noneMatch(
+            session -> session.getId() == sessionId && session.getExpiresAt().isAfter(now))) {
+      throw new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN);
+    }
+    List<DeletedSession> result =
+        sessions.stream()
+            .map(session -> new DeletedSession(session.getId(), session.getExpiresAt()))
+            .toList();
+    if (loginSessionRepository.deleteAllByUserId(userId) != result.size()) {
+      throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
+    }
+    return result;
+  }
+
+  /**
+   * DB 커밋 후 Redis 토큰 폐기에 필요한 불변 정보.
+   *
+   * @param id 삭제된 로그인 세션 ID
+   * @param expiresAt 삭제 전 만료 시각(UTC)
+   */
+  public record DeletedSession(long id, LocalDateTime expiresAt) {}
 }

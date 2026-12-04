@@ -1,24 +1,33 @@
 package com.tomo.user.controller;
 
+import com.tomo.common.auth.exception.AuthErrorCode;
+import com.tomo.common.auth.token.AccessTokenClaims;
 import com.tomo.common.exception.BusinessException;
+import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.common.response.CommonResponse;
 import com.tomo.user.controller.docs.UserApiDocs;
 import com.tomo.user.dto.request.SignupProfileRequest;
+import com.tomo.user.dto.request.UserProfileUpdateRequest;
+import com.tomo.user.dto.request.UserWithdrawalRequest;
 import com.tomo.user.dto.response.AuthenticatedUserResponse;
 import com.tomo.user.dto.response.UserProfileResponse;
 import com.tomo.user.exception.ProfileImageErrorCode;
 import com.tomo.user.service.ProfileImageService;
 import com.tomo.user.service.UserProfileFacade;
 import com.tomo.user.service.UserSignupFacade;
+import com.tomo.user.service.UserWithdrawalFacade;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestPart;
@@ -35,16 +44,22 @@ public class UserController implements UserApiDocs {
 
   private final UserProfileFacade userProfileFacade;
   private final UserSignupFacade userSignupFacade;
+  private final UserWithdrawalFacade userWithdrawalFacade;
 
   /**
-   * 프로필 조회와 최초 회원가입 Facade를 주입받는다.
+   * 프로필 조회, 최초 회원가입 및 회원 변경 Facade를 주입받는다.
    *
    * @param userProfileFacade 프로필 조회 Facade
    * @param userSignupFacade 가입 완료 Facade
+   * @param userWithdrawalFacade 회원 탈퇴 Facade
    */
-  public UserController(UserProfileFacade userProfileFacade, UserSignupFacade userSignupFacade) {
+  public UserController(
+      UserProfileFacade userProfileFacade,
+      UserSignupFacade userSignupFacade,
+      UserWithdrawalFacade userWithdrawalFacade) {
     this.userProfileFacade = userProfileFacade;
     this.userSignupFacade = userSignupFacade;
+    this.userWithdrawalFacade = userWithdrawalFacade;
   }
 
   /**
@@ -67,25 +82,9 @@ public class UserController implements UserApiDocs {
       @RequestPart(value = "file", required = false) MultipartFile file,
       HttpServletRequest request) {
 
-    MultipartHttpServletRequest multipartRequest =
-        WebUtils.getNativeRequest(request, MultipartHttpServletRequest.class);
-
-    if (multipartRequest != null && multipartRequest.getFiles("file").size() > 1) {
-      throw new BusinessException(ProfileImageErrorCode.INVALID_IMAGE_FILE);
-    }
-
+    ProfileImageService.UploadFile uploadFile = toUploadFile(file, request);
     SignupProfileRequest.Agreements agreements =
         signupRequest == null ? null : signupRequest.agreements();
-    ProfileImageService.UploadFile uploadFile = null;
-    if (file != null) {
-      try {
-        uploadFile =
-            new ProfileImageService.UploadFile(
-                file.getOriginalFilename(), file.getContentType(), file.getBytes());
-      } catch (IOException exception) {
-        throw new BusinessException(ProfileImageErrorCode.INVALID_IMAGE_FILE);
-      }
-    }
     UserSignupFacade.SignupResult signup =
         userSignupFacade.completeSignup(
             authorization,
@@ -117,5 +116,81 @@ public class UserController implements UserApiDocs {
     LOG.debug("본인 프로필 조회 완료");
 
     return CommonResponse.success(response, request.getRequestId());
+  }
+
+  /**
+   * Access Token으로 본인 프로필 중 요청된 항목만 수정한다.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param profileRequest 선택 JSON request 파트
+   * @param file 선택 이미지 파트
+   * @param request 요청 식별자용 HTTP 요청
+   * @return data 없는 공통 성공 응답
+   */
+  @Override
+  @PatchMapping(
+      value = "/me/profile",
+      consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
+      produces = MediaType.APPLICATION_JSON_VALUE)
+  public CommonResponse<Void> updateProfile(
+      @AuthenticationPrincipal String userId,
+      @RequestPart(value = "request", required = false) UserProfileUpdateRequest profileRequest,
+      @RequestPart(value = "file", required = false) MultipartFile file,
+      HttpServletRequest request) {
+    String nickname = profileRequest == null ? null : profileRequest.nicknameValue();
+    boolean resetImage = profileRequest != null && profileRequest.shouldResetImage();
+    userProfileFacade.updateProfile(userId, nickname, resetImage, toUploadFile(file, request));
+    return CommonResponse.successWithoutData(request.getRequestId());
+  }
+
+  /**
+   * 기존 Access Token과 탈퇴용 OAuth 인가 코드로 본인 계정을 탈퇴한다.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param authentication 검증된 Access Token의 세션 정보
+   * @param body 탈퇴용 소셜 OAuth 인증 정보
+   * @param request 요청 식별자용 HTTP 요청
+   * @return data 없는 공통 성공 응답
+   */
+  @Override
+  @PostMapping(
+      value = "/me/withdrawal",
+      consumes = MediaType.APPLICATION_JSON_VALUE,
+      produces = MediaType.APPLICATION_JSON_VALUE)
+  public CommonResponse<Void> withdraw(
+      @AuthenticationPrincipal String userId,
+      Authentication authentication,
+      @RequestBody UserWithdrawalRequest body,
+      HttpServletRequest request) {
+    if (authentication == null
+        || !(authentication.getDetails() instanceof AccessTokenClaims claims)
+        || userId == null
+        || !userId.equals(claims.userId())) {
+      throw new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN);
+    }
+    if (body == null) {
+      throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
+    }
+    userWithdrawalFacade.withdraw(
+        userId, claims.loginSessionId(), body.authorizationCodeValue(), body.codeVerifierValue());
+    return CommonResponse.successWithoutData(request.getRequestId());
+  }
+
+  private static ProfileImageService.UploadFile toUploadFile(
+      MultipartFile file, HttpServletRequest request) {
+    MultipartHttpServletRequest multipartRequest =
+        WebUtils.getNativeRequest(request, MultipartHttpServletRequest.class);
+    if (multipartRequest != null && multipartRequest.getFiles("file").size() > 1) {
+      throw new BusinessException(ProfileImageErrorCode.INVALID_IMAGE_FILE);
+    }
+    if (file == null) {
+      return null;
+    }
+    try {
+      return new ProfileImageService.UploadFile(
+          file.getOriginalFilename(), file.getContentType(), file.getBytes());
+    } catch (IOException exception) {
+      throw new BusinessException(ProfileImageErrorCode.INVALID_IMAGE_FILE);
+    }
   }
 }

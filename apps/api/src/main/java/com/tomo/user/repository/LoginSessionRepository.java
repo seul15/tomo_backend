@@ -22,6 +22,26 @@ public interface LoginSessionRepository extends JpaRepository<LoginSession, Long
   List<LoginSession> findByUserId(String userId);
 
   /**
+   * 탈퇴 시 사용자 행 잠금 아래 모든 세션의 최신 만료 시각을 잠금 조회한다.
+   *
+   * @param userId 탈퇴할 사용자 ID
+   * @return 모든 로그인 세션
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select s from LoginSession s where s.userId = :userId order by s.id")
+  List<LoginSession> findAllByUserIdForUpdate(@Param("userId") String userId);
+
+  /**
+   * 회원의 모든 로그인 세션을 물리 삭제한다.
+   *
+   * @param userId 탈퇴 사용자 ID
+   * @return 삭제한 행 수
+   */
+  @Modifying
+  @Query("delete from LoginSession s where s.userId = :userId")
+  int deleteAllByUserId(@Param("userId") String userId);
+
+  /**
    * 로그인 세션 ID와 소유자 ID가 모두 일치하는 세션을 삭제한다.
    *
    * @param id 로그인 세션 ID

@@ -19,6 +19,7 @@ import com.tomo.focus.service.model.FocusSessionReflectionAccess;
 import com.tomo.focus.service.model.FocusSessionSummaryItem;
 import com.tomo.focus.service.model.FocusSessionSummaryPage;
 import com.tomo.focus.service.query.FocusSessionListQuery;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.Duration;
@@ -66,6 +67,7 @@ public class FocusQueryService implements FocusReflectionSessionQueryService {
    * @param focusIntervalRepository 집중 세션 시간 구간 저장소
    * @param clock 서버 기준 시계
    */
+  @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
   public FocusQueryService(
       FocusSessionRepository focusSessionRepository,
       FocusRoundRepository focusRoundRepository,

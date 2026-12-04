@@ -48,7 +48,8 @@ class RetrospectiveFacadeTest {
         new RetrospectiveFacade(
             retrospectiveCommandService,
             retrospectiveQueryService,
-            focusReflectionSessionQueryService);
+            focusReflectionSessionQueryService,
+            userId -> true);
   }
 
   @Test
@@ -422,5 +423,30 @@ class RetrospectiveFacadeTest {
                 assertThat(exception.getErrorCode())
                     .isEqualTo(FocusRecordErrorCode.INVALID_RECORD_ID));
     verifyNoInteractions(retrospectiveQueryService, focusReflectionSessionQueryService);
+  }
+
+  @Test
+  @DisplayName("탈퇴 회원의 회고 작성은 집중 세션 조회 전 거부한다")
+  void rejectsWithdrawnUserWrite() {
+    // given
+    RetrospectiveFacade guarded =
+        new RetrospectiveFacade(
+            retrospectiveCommandService,
+            retrospectiveQueryService,
+            focusReflectionSessionQueryService,
+            userId -> false);
+    CreateFocusReflectionCommand command =
+        new CreateFocusReflectionCommand(USER_ID, SESSION_ID, 4, null, null, null);
+
+    // when
+    Throwable thrown = catchThrowable(() -> guarded.createReflection(command));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(AuthErrorCode.INVALID_ACCESS_TOKEN));
+    verifyNoInteractions(focusReflectionSessionQueryService, retrospectiveCommandService);
   }
 }

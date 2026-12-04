@@ -10,6 +10,7 @@ import com.tomo.todo.repository.TodoRepository;
 import com.tomo.todo.service.command.CreateTodoCommand;
 import com.tomo.todo.service.command.UpdateTodoCommand;
 import com.tomo.todo.service.command.UpdateTodoCompletionCommand;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -19,11 +20,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** To-do 생성·수정·삭제·완료 상태 변경을 수행한다. */
 @Service
-public class TodoCommandService implements CategoryTodoSyncPort {
+public class TodoCommandService implements CategoryTodoSyncPort, TodoWithdrawalService {
   private static final Logger LOG = LoggerFactory.getLogger(TodoCommandService.class);
 
   /** To-do 제목 최대 길이. */
@@ -44,9 +46,21 @@ public class TodoCommandService implements CategoryTodoSyncPort {
    * @param todoRepository To-do 저장소
    * @param todoAccessService To-do 소유권 및 존재 검증 서비스
    */
+  @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
   public TodoCommandService(TodoRepository todoRepository, TodoAccessService todoAccessService) {
     this.todoRepository = todoRepository;
     this.todoAccessService = todoAccessService;
+  }
+
+  /**
+   * 회원 탈퇴에 포함되는 일괄 물리 삭제. 기존 일반 삭제 API와 구분한다.
+   *
+   * @param userId 탈퇴 사용자 ID
+   */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void deleteAllByUserId(String userId) {
+    todoRepository.deleteAllByUserId(userId);
   }
 
   /**

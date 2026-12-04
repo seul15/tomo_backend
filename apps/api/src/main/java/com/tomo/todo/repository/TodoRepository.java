@@ -17,6 +17,16 @@ import org.springframework.data.repository.query.Param;
 /** To-do 저장과 조회를 제공한다. */
 public interface TodoRepository extends JpaRepository<Todo, Long> {
   /**
+   * 탈퇴 회원의 데이터를 소프트 삭제 여부와 관계없이 물리 삭제한다.
+   *
+   * @param userId 탈퇴 사용자 ID
+   * @return 삭제 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query("delete from Todo t where t.userId = :userId")
+  int deleteAllByUserId(@Param("userId") String userId);
+
+  /**
    * 삭제되지 않은 To-do를 조회한다. 소유권은 호출 측에서 별도로 검증한다.
    *
    * @param id To-do 식별자

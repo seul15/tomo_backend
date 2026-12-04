@@ -4,6 +4,8 @@ import com.tomo.common.openapi.OpenApiConfig;
 import com.tomo.common.response.CommonResponse;
 import com.tomo.common.response.ErrorResponse;
 import com.tomo.user.dto.request.SignupProfileRequest;
+import com.tomo.user.dto.request.UserProfileUpdateRequest;
+import com.tomo.user.dto.request.UserWithdrawalRequest;
 import com.tomo.user.dto.response.AuthenticatedUserResponse;
 import com.tomo.user.dto.response.UserProfileResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -17,6 +19,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.multipart.MultipartFile;
 
 /** 회원 계정 및 프로필 API 명세. */
@@ -560,5 +563,504 @@ public interface UserApiDocs {
   })
   CommonResponse<UserProfileResponse> getMyProfile(
       @Parameter(hidden = true) String userId,
+      @Parameter(hidden = true) HttpServletRequest request);
+
+  /**
+   * 인증된 회원의 프로필 수정 API 명세.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param profileRequest 선택 JSON 파트
+   * @param file 선택 이미지 파트
+   * @param request HTTP 요청
+   * @return 공통 성공 응답
+   */
+  @Operation(
+      summary = "프로필 수정",
+      description =
+          """
+          Access Token으로 본인 프로필의 닉네임과 이미지를 독립적으로 변경합니다.
+
+          ### 요청 방법
+          - `PATCH /api/v1/users/me/profile`, `Authorization: Bearer {accessToken}`.
+          - `multipart/form-data`로 `request`(application/json)와 `file`(binary)을 선택 전달합니다.
+          - `request`는 JSON Blob으로 전송합니다. 파일만 전송할 수 있습니다.
+          - `nickname` 누락 또는 null은 유지, `resetProfileImage` 누락·null·false도 기존 이미지 유지입니다.
+          - `{"nickname":"집중토모"}`: 닉네임만 수정.
+          - `{"resetProfileImage":true}`: 기본 이미지 복원.
+          - `{"nickname":"집중토모","resetProfileImage":true}`: 둘 다 변경.
+          - 실제 변경 요청이 없는 `{}`, null 닉네임만 전달, false만 전달은 400입니다.
+          - file과 resetProfileImage=true를 함께 전송하면 400입니다.
+          - 파일은 최대 1개이며 0바이트, 손상 파일, 애니메이션은 허용하지 않습니다.
+
+          ### 정책과 처리
+          - 닉네임은 기존 2~12자·완성형 한글/영문/숫자·금칙어 및 NFC 정책을 적용합니다.
+          - 본인 닉네임은 중복에서 제외하고 완전히 동일한 값도 성공 처리합니다.
+          - 이미지: JPG/JPEG·PNG·WebP 정적 이미지, 5 MiB 이하, 가로·세로 각각 4096픽셀 이하.
+          - 기존 이미지 검증·업로드를 사용하고 DB 실패 시 신규 이미지 보상 삭제를 시도합니다.
+          - 사용자 행 잠금 아래 ACTIVE·닉네임 점유 상태를 재확인한 뒤 DB에 반영합니다.
+          - DB 커밋 후 기존 이미지 참조 여부를 확인하여 삭제하며 실패 시 기존 정기 정리 대상입니다.
+          - 기본 이미지는 삭제하지 않고 복원 시 public ID를 null로 변경합니다.
+          - 성공 응답에는 data가 없으며 success 및 meta만 포함합니다.
+
+          ### 오류 응답
+          - 400 INVALID_REQUEST: 형식·닉네임 검증·빈 요청·이미지 작업 충돌.
+          - 400 INVALID_IMAGE_FILE: 빈 이미지·복수 파일·내용 검증 실패.
+          - 401 INVALID_ACCESS_TOKEN: 토큰 또는 세션 검증 실패.
+          - 403 PROFILE_UPDATE_FORBIDDEN: 수정 가능 상태가 아님.
+          - 409 RESOURCE_CONFLICT: 닉네임 중복 또는 동시 변경 충돌.
+          - 413 IMAGE_FILE_TOO_LARGE: 5 MiB 초과.
+          - 415 UNSUPPORTED_IMAGE_FORMAT: 지원하지 않는 포맷 또는 애니메이션.
+          - 500 IMAGE_UPLOAD_FAILED / INTERNAL_SERVER_ERROR: 외부 저장 또는 서버 처리 실패.
+          """,
+      security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "성공",
+        useReturnTypeSchema = true,
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                      {
+                        "success": true,
+                        "meta": {
+                          "requestId": "example-request-id",
+                          "timestamp": "2026-12-04T00:00:00Z"
+                        }
+                      }
+                      """))),
+    @ApiResponse(
+        responseCode = "400",
+        description = "요청 또는 이미지 검증 실패",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "INVALID_REQUEST",
+                      value =
+                          """
+                      {
+                        "success": false,
+                        "error": {
+                          "code": "INVALID_REQUEST",
+                          "message": "요청 필드 또는 도메인 검증 조건이 올바르지 않습니다."
+                        },
+                        "meta": {
+                          "requestId": "example-request-id",
+                          "timestamp": "2026-12-04T00:00:00Z"
+                        }
+                      }
+                      """),
+                  @ExampleObject(
+                      name = "INVALID_IMAGE_FILE",
+                      value =
+                          """
+                      {
+                        "success": false,
+                        "error": {
+                          "code": "INVALID_IMAGE_FILE",
+                          "message": "이미지 파일이 유효하지 않습니다."
+                        },
+                        "meta": {
+                          "requestId": "example-request-id",
+                          "timestamp": "2026-12-04T00:00:00Z"
+                        }
+                      }
+                      """)
+                })),
+    @ApiResponse(
+        responseCode = "401",
+        description = "Access Token 인증 실패",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "INVALID_ACCESS_TOKEN",
+                      value =
+                          """
+                      {
+                        "success": false,
+                        "error": {
+                          "code": "INVALID_ACCESS_TOKEN",
+                          "message": "accessToken이 없거나 형식이 올바르지 않거나 만료·폐기되었습니다."
+                        },
+                        "meta": {
+                          "requestId": "example-request-id",
+                          "timestamp": "2026-12-04T00:00:00Z"
+                        }
+                      }
+                      """)
+                })),
+    @ApiResponse(
+        responseCode = "403",
+        description = "프로필 수정 권한 없음",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "PROFILE_UPDATE_FORBIDDEN",
+                      value =
+                          """
+                      {
+                        "success": false,
+                        "error": {
+                          "code": "PROFILE_UPDATE_FORBIDDEN",
+                          "message": "프로필을 수정할 권한이 없습니다."
+                        },
+                        "meta": {
+                          "requestId": "example-request-id",
+                          "timestamp": "2026-12-04T00:00:00Z"
+                        }
+                      }
+                      """)
+                })),
+    @ApiResponse(
+        responseCode = "409",
+        description = "닉네임 또는 상태 충돌",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "RESOURCE_CONFLICT",
+                      value =
+                          """
+                      {
+                        "success": false,
+                        "error": {
+                          "code": "RESOURCE_CONFLICT",
+                          "message": "현재 리소스 상태와 요청이 충돌합니다."
+                        },
+                        "meta": {
+                          "requestId": "example-request-id",
+                          "timestamp": "2026-12-04T00:00:00Z"
+                        }
+                      }
+                      """)
+                })),
+    @ApiResponse(
+        responseCode = "413",
+        description = "이미지 크기 초과",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "IMAGE_FILE_TOO_LARGE",
+                      value =
+                          """
+                      {
+                        "success": false,
+                        "error": {
+                          "code": "IMAGE_FILE_TOO_LARGE",
+                          "message": "이미지 파일 크기가 허용 용량을 초과했습니다."
+                        },
+                        "meta": {
+                          "requestId": "example-request-id",
+                          "timestamp": "2026-12-04T00:00:00Z"
+                        }
+                      }
+                      """)
+                })),
+    @ApiResponse(
+        responseCode = "415",
+        description = "지원하지 않는 이미지",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "UNSUPPORTED_IMAGE_FORMAT",
+                      value =
+                          """
+                      {
+                        "success": false,
+                        "error": {
+                          "code": "UNSUPPORTED_IMAGE_FORMAT",
+                          "message": "지원하지 않는 이미지 형식입니다."
+                        },
+                        "meta": {
+                          "requestId": "example-request-id",
+                          "timestamp": "2026-12-04T00:00:00Z"
+                        }
+                      }
+                      """)
+                })),
+    @ApiResponse(
+        responseCode = "500",
+        description = "이미지 업로드 또는 서버 오류",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "IMAGE_UPLOAD_FAILED",
+                      value =
+                          """
+                      {
+                        "success": false,
+                        "error": {
+                          "code": "IMAGE_UPLOAD_FAILED",
+                          "message": "프로필 이미지 업로드에 실패했습니다."
+                        },
+                        "meta": {
+                          "requestId": "example-request-id",
+                          "timestamp": "2026-12-04T00:00:00Z"
+                        }
+                      }
+                      """),
+                  @ExampleObject(
+                      name = "INTERNAL_SERVER_ERROR",
+                      value =
+                          """
+                      {
+                        "success": false,
+                        "error": {
+                          "code": "INTERNAL_SERVER_ERROR",
+                          "message": "서버 처리 중 오류가 발생했습니다."
+                        },
+                        "meta": {
+                          "requestId": "example-request-id",
+                          "timestamp": "2026-12-04T00:00:00Z"
+                        }
+                      }
+                      """)
+                }))
+  })
+  CommonResponse<Void> updateProfile(
+      @Parameter(hidden = true) String userId,
+      @Parameter(description = "선택 application/json 요청 파트") UserProfileUpdateRequest profileRequest,
+      @Parameter(description = "선택 프로필 이미지 파일") MultipartFile file,
+      @Parameter(hidden = true) HttpServletRequest request);
+
+  /**
+   * OAuth 본인 확인 후 회원 탈퇴 API 명세.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param authentication Access Token의 세션 정보
+   * @param body 탈퇴용 인가 코드와 PKCE 검증값
+   * @param request HTTP 요청
+   * @return 공통 성공 응답
+   */
+  @Operation(
+      summary = "회원 탈퇴",
+      description =
+          """
+          Google·Kakao 모두 탈퇴 전 소셜 OAuth 인증으로 기존 계정과 동일한지 확인합니다.
+
+          ### 프론트 연동
+          - `POST /api/v1/users/me/withdrawal`, `Authorization: Bearer {accessToken}`, `Content-Type: application/json`.
+          - 탈퇴 전 삭제 범위를 안내하고 명시적인 사용자 확인을 받습니다.
+          - Google은 탈퇴용 OAuth 요청에서 prompt=select_account와 기존 PKCE S256을 사용합니다.
+          - Kakao는 지원 환경에서 prompt=login을 사용합니다(카카오톡 인앱 브라우저는 미지원).
+          - state를 새로 생성하고 콜백에서 탈퇴 목적과 현재 TOMO 로그인 세션의 일치를 확인합니다.
+          - 인증 취소·state 불일치 시 탈퇴 API를 호출하지 않습니다.
+          - 기존 콜백을 재사용하되 일반 로그인 API를 호출하지 않고 새 인가 코드를 탈퇴 API에 전달합니다.
+          - Google: {"authorizationCode":"google-code","codeVerifier":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+          - Kakao: {"authorizationCode":"kakao-code"}. codeVerifier는 보내지 않습니다.
+          - redirectUri 및 제공자는 서버 설정과 DB 연결 정보를 사용합니다.
+          - OAuth 계정 선택은 비밀번호 재입력 또는 사용자 화면 조작을 서버가 증명하는 강한 재인증은 아닙니다.
+
+          ### 탈퇴 및 실패 처리
+          - 기존 Access Token 세션과 현재 회원 상태를 검증하고 같은 회원의 중복 탈퇴를 분산락으로 방지합니다.
+          - 새 OAuth 인가 코드를 교환하여 제공자 고유 ID를 확인합니다. 다른 계정은 연결 해제하지 않습니다.
+          - Google Revoke 또는 Kakao Unlink 성공 후 DB 탈퇴를 진행합니다. 소셜 토큰은 저장하지 않습니다.
+          - MVP To-do·카테고리·집중 기록·회고·별도 적법 보관 근거 없는 동의 이력 및 소셜 연결을 삭제합니다.
+          - 사용자 행은 DELETE로 전환하고 닉네임·이미지 참조를 초기화합니다. 신규 가입에는 새 ID를 발급합니다.
+          - 모든 DB 로그인 세션을 삭제하고 커밋 후 기존 Redis 토큰 폐기를 수행합니다.
+          - 집중 세션 Redis 삭제는 기존 Outbox를 사용합니다. 이미지 정리 실패는 기존 정기 정리 대상으로 처리합니다.
+          - DB 필수 작업 실패 시 전체 롤백합니다. 외부 연결 해제 성공 이후 DB 장애는 자동 복구할 수 없습니다.
+          - 외부 실패나 응답 불확실 시 탈퇴 성공으로 처리하지 않으며 새 OAuth 인증으로 다시 시도할 수 있습니다.
+          - 200 success/meta 응답 후 프론트의 자체 Access·Refresh Token을 제거하고 로그인 화면으로 이동합니다.
+
+          ### 오류 응답
+          - 400 INVALID_REQUEST: 인가 코드/PKCE 누락·형식 또는 필드 조합 오류.
+          - 401 INVALID_ACCESS_TOKEN: 기존 TOMO 인증 실패.
+          - 403 ACCOUNT_DELETION_FORBIDDEN: 소셜 인증 실패, 다른 소셜 계정 또는 탈퇴 권한 없음.
+          - 409 ACCOUNT_ALREADY_WITHDRAWN / CONCURRENT_REQUEST_CONFLICT: 탈퇴 상태 또는 중복 요청 충돌.
+          - 이미 탈퇴한 계정의 토큰은 인증 필터에서 먼저 401로 거부될 수 있습니다.
+          - 500 INTERNAL_SERVER_ERROR: 외부 연결 해제·DB 처리 등 서버 실패.
+          """,
+      security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "성공",
+        useReturnTypeSchema = true,
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                      {
+                        "success": true,
+                        "meta": {
+                          "requestId": "example-request-id",
+                          "timestamp": "2026-12-04T00:00:00Z"
+                        }
+                      }
+                      """))),
+    @ApiResponse(
+        responseCode = "400",
+        description = "OAuth 요청값 오류",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "INVALID_REQUEST",
+                      value =
+                          """
+                      {
+                        "success": false,
+                        "error": {
+                          "code": "INVALID_REQUEST",
+                          "message": "요청 필드 또는 도메인 검증 조건이 올바르지 않습니다."
+                        },
+                        "meta": {
+                          "requestId": "example-request-id",
+                          "timestamp": "2026-12-04T00:00:00Z"
+                        }
+                      }
+                      """)
+                })),
+    @ApiResponse(
+        responseCode = "401",
+        description = "Access Token 인증 실패",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "INVALID_ACCESS_TOKEN",
+                      value =
+                          """
+                      {
+                        "success": false,
+                        "error": {
+                          "code": "INVALID_ACCESS_TOKEN",
+                          "message": "accessToken이 없거나 형식이 올바르지 않거나 만료·폐기되었습니다."
+                        },
+                        "meta": {
+                          "requestId": "example-request-id",
+                          "timestamp": "2026-12-04T00:00:00Z"
+                        }
+                      }
+                      """)
+                })),
+    @ApiResponse(
+        responseCode = "403",
+        description = "본인 계정 불일치 또는 탈퇴 권한 없음",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "ACCOUNT_DELETION_FORBIDDEN",
+                      value =
+                          """
+                      {
+                        "success": false,
+                        "error": {
+                          "code": "ACCOUNT_DELETION_FORBIDDEN",
+                          "message": "다른 사용자의 계정을 탈퇴시킬 권한이 없습니다."
+                        },
+                        "meta": {
+                          "requestId": "example-request-id",
+                          "timestamp": "2026-12-04T00:00:00Z"
+                        }
+                      }
+                      """)
+                })),
+    @ApiResponse(
+        responseCode = "409",
+        description = "탈퇴 상태 또는 동시 요청 충돌",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "ACCOUNT_ALREADY_WITHDRAWN",
+                      value =
+                          """
+                      {
+                        "success": false,
+                        "error": {
+                          "code": "ACCOUNT_ALREADY_WITHDRAWN",
+                          "message": "이미 탈퇴 처리된 회원입니다."
+                        },
+                        "meta": {
+                          "requestId": "example-request-id",
+                          "timestamp": "2026-12-04T00:00:00Z"
+                        }
+                      }
+                      """),
+                  @ExampleObject(
+                      name = "CONCURRENT_REQUEST_CONFLICT",
+                      value =
+                          """
+                      {
+                        "success": false,
+                        "error": {
+                          "code": "CONCURRENT_REQUEST_CONFLICT",
+                          "message": "동일한 리소스에 대한 요청이 동시에 처리되어 충돌이 발생했습니다."
+                        },
+                        "meta": {
+                          "requestId": "example-request-id",
+                          "timestamp": "2026-12-04T00:00:00Z"
+                        }
+                      }
+                      """)
+                })),
+    @ApiResponse(
+        responseCode = "500",
+        description = "외부 연결 해제 또는 서버 처리 실패",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "INTERNAL_SERVER_ERROR",
+                      value =
+                          """
+                      {
+                        "success": false,
+                        "error": {
+                          "code": "INTERNAL_SERVER_ERROR",
+                          "message": "서버 처리 중 오류가 발생했습니다."
+                        },
+                        "meta": {
+                          "requestId": "example-request-id",
+                          "timestamp": "2026-12-04T00:00:00Z"
+                        }
+                      }
+                      """)
+                }))
+  })
+  CommonResponse<Void> withdraw(
+      @Parameter(hidden = true) String userId,
+      @Parameter(hidden = true) Authentication authentication,
+      UserWithdrawalRequest body,
       @Parameter(hidden = true) HttpServletRequest request);
 }

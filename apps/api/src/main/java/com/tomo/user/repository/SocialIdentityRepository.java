@@ -6,6 +6,7 @@ import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -43,4 +44,14 @@ public interface SocialIdentityRepository extends JpaRepository<SocialIdentity, 
    * @return 사용자의 소셜 계정 연결 정보
    */
   Optional<SocialIdentity> findByUserId(String userId);
+
+  /**
+   * 탈퇴 회원의 데이터를 물리 삭제한다.
+   *
+   * @param userId 탈퇴 사용자 ID
+   * @return 삭제된 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query("delete from SocialIdentity s where s.userId = :userId")
+  int deleteAllByUserId(@Param("userId") String userId);
 }

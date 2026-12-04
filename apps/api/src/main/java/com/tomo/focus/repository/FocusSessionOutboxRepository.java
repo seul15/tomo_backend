@@ -15,6 +15,15 @@ import org.springframework.data.repository.query.Param;
 /** 집중 세션 Redis 동기화 Outbox 저장소. */
 public interface FocusSessionOutboxRepository extends JpaRepository<FocusSessionOutbox, Long> {
   /**
+   * 사용자 행 잠금을 먼저 획득하기 위한 잠금 없는 payload 조회.
+   *
+   * @param id Outbox ID
+   * @return payload JSON
+   */
+  @Query("select o.payload from FocusSessionOutbox o where o.id = :id")
+  Optional<String> findPayloadById(@Param("id") Long id);
+
+  /**
    * 선점한 Outbox 행을 배타 잠금으로 조회한다.
    *
    * @param id Outbox ID
@@ -111,4 +120,14 @@ public interface FocusSessionOutboxRepository extends JpaRepository<FocusSession
       @Param("id") Long id,
       @Param("claimToken") String claimToken,
       @Param("now") LocalDateTime now);
+
+  /**
+   * 탈퇴 회원의 데이터를 물리 삭제한다.
+   *
+   * @param sessionIds 삭제 대상 집중 세션 ID 목록
+   * @return 삭제된 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query("delete from FocusSessionOutbox o where o.sessionId in :sessionIds")
+  int deleteAllBySessionIds(@Param("sessionIds") List<String> sessionIds);
 }

@@ -13,6 +13,15 @@ import org.springframework.data.repository.query.Param;
 
 /** 공부 카테고리 영속성 접근 계약. */
 public interface CategoryRepository extends JpaRepository<Category, Long> {
+  /**
+   * 탈퇴 회원의 모든 공부 카테고리를 물리 삭제한다.
+   *
+   * @param userId 탈퇴 사용자 ID
+   * @return 삭제 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query("delete from Category c where c.userId = :userId")
+  int deleteAllByUserId(@Param("userId") String userId);
 
   /**
    * 동일한 사용자에게 같은 이름의 카테고리가 이미 존재하는지 확인한다.

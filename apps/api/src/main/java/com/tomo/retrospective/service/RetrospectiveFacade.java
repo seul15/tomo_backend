@@ -1,6 +1,7 @@
 package com.tomo.retrospective.service;
 
 import com.tomo.common.auth.exception.AuthErrorCode;
+import com.tomo.common.auth.session.ActiveUserWriteLock;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.focus.service.FocusReflectionSessionQueryService;
 import com.tomo.focus.service.model.FocusSessionReflectionAccess;
@@ -10,6 +11,7 @@ import com.tomo.retrospective.service.command.UpdateFocusReflectionCommand;
 import com.tomo.retrospective.service.model.FocusReflectionCreateResult;
 import com.tomo.retrospective.service.model.FocusReflectionDetailResult;
 import com.tomo.retrospective.service.model.FocusReflectionUpdateTarget;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,6 +21,7 @@ public class RetrospectiveFacade {
   private final RetrospectiveCommandService retrospectiveCommandService;
   private final RetrospectiveQueryService retrospectiveQueryService;
   private final FocusReflectionSessionQueryService focusReflectionSessionQueryService;
+  private final ActiveUserWriteLock activeUserWriteLock;
 
   /**
    * 집중 회고 명령·조회 서비스와 집중 세션 검증 계약을 주입받는다.
@@ -26,14 +29,18 @@ public class RetrospectiveFacade {
    * @param retrospectiveCommandService 집중 회고 명령 서비스
    * @param retrospectiveQueryService 집중 회고 조회 서비스
    * @param focusReflectionSessionQueryService 집중 세션 회고 접근 검증 계약
+   * @param activeUserWriteLock 탈퇴와 쓰기 요청을 직렬화하는 사용자 잠금 계약
    */
+  @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
   public RetrospectiveFacade(
       RetrospectiveCommandService retrospectiveCommandService,
       RetrospectiveQueryService retrospectiveQueryService,
-      FocusReflectionSessionQueryService focusReflectionSessionQueryService) {
+      FocusReflectionSessionQueryService focusReflectionSessionQueryService,
+      ActiveUserWriteLock activeUserWriteLock) {
     this.retrospectiveCommandService = retrospectiveCommandService;
     this.retrospectiveQueryService = retrospectiveQueryService;
     this.focusReflectionSessionQueryService = focusReflectionSessionQueryService;
+    this.activeUserWriteLock = activeUserWriteLock;
   }
 
   /**
@@ -46,6 +53,7 @@ public class RetrospectiveFacade {
   @Transactional
   public FocusReflectionCreateResult createReflection(CreateFocusReflectionCommand command) {
     RetrospectiveCommandService.validateCreateCommand(command);
+    activeUserWriteLock.requireActiveUser(command.userId());
 
     FocusSessionReflectionAccess access =
         focusReflectionSessionQueryService.getSessionForReflection(
@@ -66,6 +74,7 @@ public class RetrospectiveFacade {
   @Transactional
   public void updateReflection(UpdateFocusReflectionCommand command) {
     RetrospectiveCommandService.validateUpdateCommand(command);
+    activeUserWriteLock.requireActiveUser(command.userId());
 
     FocusReflectionUpdateTarget target =
         retrospectiveCommandService.getReflectionForUpdate(command.recordId());

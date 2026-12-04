@@ -32,7 +32,7 @@ class CategoryFacadeTest {
 
   @BeforeEach
   void setUp() {
-    facade = new CategoryFacade(categoryCommandService, categoryQueryService);
+    facade = new CategoryFacade(categoryCommandService, categoryQueryService, userId -> true);
   }
 
   @Test
@@ -172,6 +172,26 @@ class CategoryFacadeTest {
             exception ->
                 assertThat(exception.getErrorCode()).isEqualTo(AuthErrorCode.INVALID_ACCESS_TOKEN));
 
+    verifyNoInteractions(categoryCommandService);
+  }
+
+  @Test
+  @DisplayName("탈퇴 회원의 카테고리 생성은 DB 변경 전에 거부한다")
+  void rejectsWithdrawnUserWrite() {
+    // given
+    CategoryFacade guarded =
+        new CategoryFacade(categoryCommandService, categoryQueryService, userId -> false);
+    CreateCategoryCommand command = new CreateCategoryCommand(USER_ID, "전공");
+
+    // when
+    Throwable thrown = catchThrowable(() -> guarded.createCategory(command));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(AuthErrorCode.INVALID_ACCESS_TOKEN));
     verifyNoInteractions(categoryCommandService);
   }
 }

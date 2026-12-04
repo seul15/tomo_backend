@@ -1,13 +1,13 @@
 package com.tomo.focus.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tomo.common.auth.session.ActiveUserWriteLock;
 import com.tomo.focus.entity.FocusSession;
 import com.tomo.focus.entity.FocusSessionOutbox;
 import com.tomo.focus.entity.FocusSessionOutboxEventType;
 import com.tomo.focus.repository.FocusSessionOutboxRepository;
 import com.tomo.focus.repository.FocusSessionRepository;
 import com.tomo.integration.redis.FocusSessionRedisClient;
-import com.tomo.user.repository.UserRepository;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -20,7 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class FocusSessionOutboxDeliveryService {
   private final FocusSessionOutboxRepository outboxRepository;
-  private final UserRepository userRepository;
+  private final ActiveUserWriteLock activeUserWriteLock;
   private final FocusSessionRepository focusSessionRepository;
   private final FocusSessionRedisClient redisClient;
   private final ObjectMapper objectMapper;
@@ -30,7 +30,7 @@ public class FocusSessionOutboxDeliveryService {
    * Outbox, 원본 저장소 및 Redis 클라이언트를 주입받는다.
    *
    * @param outboxRepository Outbox 저장소
-   * @param userRepository 사용자 저장소
+   * @param activeUserWriteLock 사용자 행 잠금 계약
    * @param focusSessionRepository 집중 세션 저장소
    * @param redisClient 집중 세션 Redis 클라이언트
    * @param objectMapper Outbox JSON 변환기
@@ -41,13 +41,13 @@ public class FocusSessionOutboxDeliveryService {
       justification = "Spring이 관리하는 Redis 클라이언트와 ObjectMapper를 주입받는다.")
   public FocusSessionOutboxDeliveryService(
       FocusSessionOutboxRepository outboxRepository,
-      UserRepository userRepository,
+      ActiveUserWriteLock activeUserWriteLock,
       FocusSessionRepository focusSessionRepository,
       FocusSessionRedisClient redisClient,
       ObjectMapper objectMapper,
       Clock clock) {
     this.outboxRepository = outboxRepository;
-    this.userRepository = userRepository;
+    this.activeUserWriteLock = activeUserWriteLock;
     this.focusSessionRepository = focusSessionRepository;
     this.redisClient = redisClient;
     this.objectMapper = objectMapper;
@@ -63,22 +63,30 @@ public class FocusSessionOutboxDeliveryService {
   @Transactional
   public void deliver(FocusSessionOutboxClaimService.FocusSessionOutboxClaim claim) {
     LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.MILLIS);
-    FocusSessionOutbox outbox =
-        outboxRepository
-            .findByIdForUpdate(claim.outboxId())
-            .orElseThrow(() -> new IllegalStateException("선점한 집중 세션 Outbox가 없습니다."));
-    if (!claim.claimToken().equals(outbox.getClaimToken())) {
+    String initialPayload = outboxRepository.findPayloadById(claim.outboxId()).orElse(null);
+    if (initialPayload == null) {
       return;
     }
-
+    // 탈퇴와 동일하게 사용자 행을 먼저 잠근다. Outbox 행을 먼저 잠그면 교착할 수 있다.
+    FocusSessionOutboxPayload initial = parsePayload(initialPayload);
+    boolean active = activeUserWriteLock.lockExistingUser(initial.usersId());
+    FocusSessionOutbox outbox = outboxRepository.findByIdForUpdate(claim.outboxId()).orElse(null);
+    if (outbox == null || !claim.claimToken().equals(outbox.getClaimToken())) {
+      return;
+    }
     FocusSessionOutboxPayload payload = parsePayload(outbox.getPayload());
-    userRepository
-        .findByIdForUpdate(payload.usersId())
-        .orElseThrow(() -> new IllegalStateException("Outbox에 연결된 사용자가 없습니다."));
+    if (!initial.usersId().equals(payload.usersId())) {
+      throw new IllegalStateException("Outbox 소유자가 일치하지 않습니다.");
+    }
     FocusSession session =
         focusSessionRepository.findByIdForUpdate(outbox.getSessionId()).orElse(null);
     if (session == null) {
       redisClient.deleteSession(outbox.getSessionId(), Long.toString(outbox.getEventVersion()));
+      // 탈퇴로 생성된 삭제 이벤트만 정리하고 정상 이벤트의 완료 기록은 유지한다.
+      if (!active && outbox.getEventType() == FocusSessionOutboxEventType.DELETE_SESSION) {
+        outboxRepository.delete(outbox);
+        return;
+      }
     } else if (session.getEventVersion() == outbox.getEventVersion()) {
       if (!payload.eventVersion().equals(Long.toString(session.getEventVersion()))
           || payload.lastSeenAtEpochMillis()

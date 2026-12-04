@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.user.entity.SocialProvider;
+import com.tomo.user.exception.UserErrorCode;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -14,6 +15,7 @@ import org.springframework.util.MultiValueMap;
 @Component
 public class GoogleSocialProviderClient implements SocialProviderClient {
   private static final String TOKEN_URL = "https://oauth2.googleapis.com/token";
+  private static final String REVOKE_URL = "https://oauth2.googleapis.com/revoke";
   private static final String PROFILE_URL = "https://openidconnect.googleapis.com/v1/userinfo";
   private static final Pattern PKCE_PATTERN = Pattern.compile("[A-Za-z0-9._~-]{43,128}");
 
@@ -48,6 +50,23 @@ public class GoogleSocialProviderClient implements SocialProviderClient {
 
   @Override
   public Identity authenticateAuthorizationCode(String authorizationCode, String codeVerifier) {
+    return fetchProfile(exchangeAccessToken(authorizationCode, codeVerifier));
+  }
+
+  @Override
+  public void verifyAndDisconnect(
+      String authorizationCode, String codeVerifier, String expectedProviderSubject) {
+    String accessToken = exchangeAccessToken(authorizationCode, codeVerifier);
+    Identity identity = fetchProfile(accessToken);
+    if (!identity.providerSubject().equals(expectedProviderSubject)) {
+      throw new BusinessException(UserErrorCode.ACCOUNT_DELETION_FORBIDDEN);
+    }
+    MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+    form.add("token", accessToken);
+    httpClient.postFormWithoutResponseBody(REVOKE_URL, form);
+  }
+
+  private String exchangeAccessToken(String authorizationCode, String codeVerifier) {
     if (authorizationCode == null
         || authorizationCode.isBlank()
         || codeVerifier == null
@@ -72,7 +91,7 @@ public class GoogleSocialProviderClient implements SocialProviderClient {
     if (!accessToken.isTextual() || accessToken.asText().isBlank()) {
       throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
     }
-    return fetchProfile(accessToken.asText());
+    return accessToken.asText();
   }
 
   private Identity fetchProfile(String accessToken) {

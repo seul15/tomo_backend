@@ -1,6 +1,7 @@
 package com.tomo.focus.service;
 
 import com.tomo.focus.repository.FocusSessionOutboxRepository;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -26,6 +27,7 @@ public class FocusSessionOutboxClaimService {
    * @param outboxRepository 집중 세션 Outbox 저장소
    * @param clock UTC 기준 시계
    */
+  @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
   public FocusSessionOutboxClaimService(
       FocusSessionOutboxRepository outboxRepository, Clock clock) {
     this.outboxRepository = outboxRepository;

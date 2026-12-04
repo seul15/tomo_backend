@@ -5,6 +5,7 @@ import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.user.entity.SocialIdentity;
 import com.tomo.user.repository.SocialIdentityRepository;
 import com.tomo.user.service.model.SocialIdentityDetails;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -22,6 +23,7 @@ public class SocialIdentityQueryService {
    *
    * @param socialIdentityRepository 소셜 계정 저장소
    */
+  @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
   public SocialIdentityQueryService(SocialIdentityRepository socialIdentityRepository) {
     this.socialIdentityRepository = socialIdentityRepository;
   }

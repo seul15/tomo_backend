@@ -1,6 +1,7 @@
 package com.tomo.focus.service;
 
 import com.tomo.common.auth.exception.AuthErrorCode;
+import com.tomo.common.auth.session.ActiveUserWriteLock;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.focus.entity.FocusInterval;
@@ -19,8 +20,7 @@ import com.tomo.focus.service.model.ActiveFocusSessionDetails;
 import com.tomo.focus.service.model.ActiveFocusSessionResult;
 import com.tomo.focus.service.model.FocusSessionStatusChangeOutcome;
 import com.tomo.focus.service.model.FocusSessionStatusChangeResult;
-import com.tomo.user.repository.UserRepository;
-import com.tomo.user.service.UserFocusSessionLockService;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -47,8 +47,7 @@ public class FocusStatusCommandService {
   private final FocusRoundRepository focusRoundRepository;
   private final FocusIntervalRepository focusIntervalRepository;
   private final FocusSessionOutboxPublisher outboxPublisher;
-  private final UserFocusSessionLockService userFocusSessionLockService;
-  private final UserRepository userRepository;
+  private final ActiveUserWriteLock userFocusSessionLockService;
   private final Clock clock;
 
   /**
@@ -59,23 +58,21 @@ public class FocusStatusCommandService {
    * @param focusIntervalRepository 집중 세션 시간 구간 저장소
    * @param outboxPublisher Redis 동기화 Outbox 기록기
    * @param userFocusSessionLockService 사용자 행 잠금 서비스
-   * @param userRepository 사용자 저장소
    * @param clock UTC 기준 시계
    */
+  @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
   public FocusStatusCommandService(
       FocusSessionRepository focusSessionRepository,
       FocusRoundRepository focusRoundRepository,
       FocusIntervalRepository focusIntervalRepository,
       FocusSessionOutboxPublisher outboxPublisher,
-      UserFocusSessionLockService userFocusSessionLockService,
-      UserRepository userRepository,
+      ActiveUserWriteLock userFocusSessionLockService,
       Clock clock) {
     this.focusSessionRepository = focusSessionRepository;
     this.focusRoundRepository = focusRoundRepository;
     this.focusIntervalRepository = focusIntervalRepository;
     this.outboxPublisher = outboxPublisher;
     this.userFocusSessionLockService = userFocusSessionLockService;
-    this.userRepository = userRepository;
     this.clock = clock;
   }
 
@@ -148,9 +145,7 @@ public class FocusStatusCommandService {
    */
   @Transactional
   public boolean expireIfRecoveryDeadlinePassed(String userId, String sessionId) {
-    userRepository
-        .findByIdForUpdate(userId)
-        .orElseThrow(() -> new IllegalStateException("집중 세션 소유자가 존재하지 않습니다."));
+    userFocusSessionLockService.lockExistingUser(userId);
     FocusSession session = focusSessionRepository.findByIdForUpdate(sessionId).orElse(null);
     if (session == null || session.getStatus().isTerminal()) {
       return false;

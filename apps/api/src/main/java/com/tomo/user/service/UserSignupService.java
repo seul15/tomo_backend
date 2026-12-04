@@ -12,6 +12,7 @@ import com.tomo.user.entity.UserAgreement;
 import com.tomo.user.repository.DocumentVersionRepository;
 import com.tomo.user.repository.UserAgreementRepository;
 import com.tomo.user.repository.UserRepository;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -42,6 +43,7 @@ public class UserSignupService {
    * @param nicknameService 공통 닉네임 검증
    * @param clock 서버 기준 시계
    */
+  @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
   public UserSignupService(
       UserRepository userRepository,
       DocumentVersionRepository documentVersionRepository,

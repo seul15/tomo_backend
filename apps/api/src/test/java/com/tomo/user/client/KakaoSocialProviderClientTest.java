@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -12,6 +13,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
+import com.tomo.user.exception.UserErrorCode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -86,5 +88,67 @@ class KakaoSocialProviderClientTest {
             BusinessException.class,
             ex -> assertThat(ex.getErrorCode()).isEqualTo(CommonErrorCode.INVALID_REQUEST));
     verifyNoInteractions(http);
+  }
+
+  @Test
+  @DisplayName("Kakao 탈퇴 인증에서 본인 계정인 경우에만 연결 해제한다")
+  void disconnectsMatchingAccount() throws Exception {
+    // given
+    when(http.postForm(eq("https://kauth.kakao.com/oauth/token"), any(MultiValueMap.class)))
+        .thenReturn(mapper.readTree("{\"access_token\":\"kakao-access\"}"));
+    when(http.getProfile("https://kapi.kakao.com/v2/user/me", "kakao-access"))
+        .thenReturn(mapper.readTree("{\"id\":12345}"));
+    KakaoSocialProviderClient client =
+        new KakaoSocialProviderClient(http, "rest-api-key", "", "https://example.com/oauth/kakao");
+    when(http.postBearer("https://kapi.kakao.com/v1/user/unlink", "kakao-access"))
+        .thenReturn(mapper.readTree("{\"id\":12345}"));
+
+    // when
+    client.verifyAndDisconnect("code", null, "12345");
+
+    // then
+    verify(http).postBearer("https://kapi.kakao.com/v1/user/unlink", "kakao-access");
+  }
+
+  @Test
+  @DisplayName("다른 Kakao 계정이면 연결 해제를 호출하지 않는다")
+  void rejectsDifferentAccountBeforeDisconnection() throws Exception {
+    // given
+    when(http.postForm(eq("https://kauth.kakao.com/oauth/token"), any(MultiValueMap.class)))
+        .thenReturn(mapper.readTree("{\"access_token\":\"kakao-access\"}"));
+    when(http.getProfile("https://kapi.kakao.com/v2/user/me", "kakao-access"))
+        .thenReturn(mapper.readTree("{\"id\":12345}"));
+    KakaoSocialProviderClient client =
+        new KakaoSocialProviderClient(http, "rest-api-key", "", "https://example.com/oauth/kakao");
+
+    // when
+    // then
+    assertThatThrownBy(() -> client.verifyAndDisconnect("code", null, "different"))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            ex ->
+                assertThat(ex.getErrorCode()).isEqualTo(UserErrorCode.ACCOUNT_DELETION_FORBIDDEN));
+    verify(http, never()).postBearer(any(), any());
+  }
+
+  @Test
+  @DisplayName("Kakao 연결 해제 응답 ID가 다르면 성공 처리하지 않는다")
+  void rejectsUnlinkResponseMismatch() throws Exception {
+    // given
+    when(http.postForm(eq("https://kauth.kakao.com/oauth/token"), any(MultiValueMap.class)))
+        .thenReturn(mapper.readTree("{\"access_token\":\"kakao-access\"}"));
+    when(http.getProfile("https://kapi.kakao.com/v2/user/me", "kakao-access"))
+        .thenReturn(mapper.readTree("{\"id\":12345}"));
+    KakaoSocialProviderClient client =
+        new KakaoSocialProviderClient(http, "rest-api-key", "", "https://example.com/oauth/kakao");
+    when(http.postBearer("https://kapi.kakao.com/v1/user/unlink", "kakao-access"))
+        .thenReturn(mapper.readTree("{\"id\":99999}"));
+
+    // when
+    // then
+    assertThatThrownBy(() -> client.verifyAndDisconnect("code", null, "12345"))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            ex -> assertThat(ex.getErrorCode()).isEqualTo(CommonErrorCode.INTERNAL_SERVER_ERROR));
   }
 }

@@ -1,6 +1,7 @@
 package com.tomo.focus.service;
 
 import com.tomo.common.auth.exception.AuthErrorCode;
+import com.tomo.common.auth.session.ActiveUserWriteLock;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.focus.exception.FocusErrorCode;
@@ -22,7 +23,6 @@ import com.tomo.focus.service.model.FocusSessionTodoLinkResult;
 import com.tomo.focus.service.query.FocusSessionListQuery;
 import com.tomo.todo.service.TodoFocusQueryService;
 import com.tomo.todo.service.model.TodoFocusAccess;
-import com.tomo.user.service.UserFocusSessionLockService;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.util.List;
 import java.util.Map;
@@ -37,7 +37,7 @@ public class FocusFacade {
   private final FocusStatusCommandService focusStatusCommandService;
   private final FocusQueryService focusQueryService;
   private final TodoFocusQueryService todoFocusQueryService;
-  private final UserFocusSessionLockService userFocusSessionLockService;
+  private final ActiveUserWriteLock userFocusSessionLockService;
 
   /**
    * 집중 세션, To-do 검증 및 사용자 잠금 서비스를 주입받는다.
@@ -56,7 +56,7 @@ public class FocusFacade {
       FocusStatusCommandService focusStatusCommandService,
       FocusQueryService focusQueryService,
       TodoFocusQueryService todoFocusQueryService,
-      UserFocusSessionLockService userFocusSessionLockService) {
+      ActiveUserWriteLock userFocusSessionLockService) {
     this.focusCommandService = focusCommandService;
     this.focusStatusCommandService = focusStatusCommandService;
     this.focusQueryService = focusQueryService;

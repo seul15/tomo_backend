@@ -100,6 +100,10 @@ public final class LoginSessionFacade {
 
       refreshIssuanceAttempted = true;
       String refreshToken = refreshTokenService.issue(sessionId, expiresAt);
+      // 발급 사이에 탈퇴가 완료됐다면 사용할 수 없는 토큰을 성공 응답하지 않는다.
+      if (!loginSessionService.isValidAccessSession(userId, sessionId)) {
+        throw new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN);
+      }
 
       return new TokenRefreshResult(
           accessToken, refreshToken, accessTokenTtl.toSeconds(), refreshTokenTtl.toSeconds());
@@ -271,7 +275,7 @@ public final class LoginSessionFacade {
    * @param sessionId 삭제된 로그인 세션 ID
    * @param expiresAt 삭제 전 로그인 세션의 만료 시각
    */
-  private void revokeAfterCommittedDeletion(long sessionId, LocalDateTime expiresAt) {
+  public void revokeAfterCommittedDeletion(long sessionId, LocalDateTime expiresAt) {
     try {
       refreshTokenService.revokeBeforeSessionDeletion(sessionId, expiresAt);
     } catch (RuntimeException exception) {

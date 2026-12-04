@@ -2,6 +2,7 @@ package com.tomo.retrospective.repository;
 
 import com.tomo.retrospective.entity.FocusReflection;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -46,4 +47,14 @@ public interface FocusReflectionRepository extends JpaRepository<FocusReflection
       @Param("otherDistraction") String otherDistraction,
       @Param("note") String note,
       @Param("updatedAt") LocalDateTime updatedAt);
+
+  /**
+   * 탈퇴 회원의 데이터를 물리 삭제한다.
+   *
+   * @param sessionIds 삭제 대상 집중 세션 ID 목록
+   * @return 삭제된 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query("delete from FocusReflection r where r.sessionId in :sessionIds")
+  int deleteAllBySessionIds(@Param("sessionIds") List<String> sessionIds);
 }

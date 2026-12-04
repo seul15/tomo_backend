@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.MultiValueMap;
@@ -97,6 +98,69 @@ public class SocialOauthHttpClient {
     } catch (RestClientException exception) {
       throw translateFailure(exception, false);
     }
+  }
+
+  /**
+   * Google 권한 철회처럼 HTTP 200 자체로 성공을 확인하는 Form 요청을 보낸다.
+   *
+   * @param endpoint 고정된 제공자 URL
+   * @param form 연결 해제 요청 필드
+   * @throws BusinessException 연결 해제 결과를 확인할 수 없는 경우
+   */
+  public void postFormWithoutResponseBody(String endpoint, MultiValueMap<String, String> form) {
+    try {
+      requireDisconnectSuccess(
+          restClient
+              .post()
+              .uri(endpoint)
+              .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+              .body(form)
+              .retrieve()
+              .toBodilessEntity());
+    } catch (RestClientException exception) {
+      throw disconnectFailure(exception);
+    }
+  }
+
+  /**
+   * Kakao 연결 해제처럼 제공자 Access Token으로 JSON 응답을 받는 POST 요청을 보낸다.
+   *
+   * @param endpoint 고정된 제공자 URL
+   * @param accessToken 탈퇴 인증에서 발급받은 제공자 Access Token
+   * @return HTTP 200의 JSON 객체 응답
+   * @throws BusinessException 연결 해제 결과를 확인할 수 없는 경우
+   */
+  public JsonNode postBearer(String endpoint, String accessToken) {
+    try {
+      ResponseEntity<JsonNode> response =
+          restClient
+              .post()
+              .uri(endpoint)
+              .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+              .retrieve()
+              .toEntity(JsonNode.class);
+      requireDisconnectSuccess(response);
+      return requireObject(response.getBody());
+    } catch (RestClientException exception) {
+      throw disconnectFailure(exception);
+    }
+  }
+
+  private static void requireDisconnectSuccess(ResponseEntity<?> response) {
+    if (response.getStatusCode().value() != 200) {
+      LOG.warn("소셜 연결 해제 결과 확인 필요. status={}", response.getStatusCode().value());
+      throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
+    }
+  }
+
+  private static BusinessException disconnectFailure(RestClientException exception) {
+    // 제공자 응답 본문이나 예외 메시지에는 인증 정보가 포함될 수 있으므로 기록하지 않는다.
+    if (exception instanceof RestClientResponseException response) {
+      LOG.warn("소셜 연결 해제 결과 확인 필요. status={}", response.getStatusCode().value());
+    } else {
+      LOG.warn("소셜 연결 해제 통신 실패. type={}", exception.getClass().getSimpleName());
+    }
+    return new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
   }
 
   private static JsonNode requireObject(JsonNode body) {

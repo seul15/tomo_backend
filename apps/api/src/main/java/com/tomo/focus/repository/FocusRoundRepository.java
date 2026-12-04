@@ -72,4 +72,14 @@ public interface FocusRoundRepository extends JpaRepository<FocusRound, Long> {
       @Param("roundId") Long roundId,
       @Param("expectedPlannedFocusSeconds") int expectedPlannedFocusSeconds,
       @Param("plannedFocusSeconds") int plannedFocusSeconds);
+
+  /**
+   * 탈퇴 회원의 데이터를 물리 삭제한다.
+   *
+   * @param sessionIds 삭제 대상 집중 세션 ID 목록
+   * @return 삭제된 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query("delete from FocusRound r where r.sessionId in :sessionIds")
+  int deleteAllBySessionIds(@Param("sessionIds") List<String> sessionIds);
 }

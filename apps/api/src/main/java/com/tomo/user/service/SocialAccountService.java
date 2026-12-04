@@ -9,11 +9,13 @@ import com.tomo.user.entity.SocialProvider;
 import com.tomo.user.entity.User;
 import com.tomo.user.repository.SocialIdentityRepository;
 import com.tomo.user.repository.UserRepository;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 소셜 고유 ID 기준으로 기존 계정을 찾거나 신규 가입 대기 계정을 생성한다. */
@@ -30,6 +32,7 @@ public class SocialAccountService {
    * @param userRepository 회원 저장소
    * @param socialIdentityRepository 소셜 연결 저장소
    */
+  @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
   public SocialAccountService(
       UserRepository userRepository, SocialIdentityRepository socialIdentityRepository) {
     this.userRepository = userRepository;
@@ -133,4 +136,17 @@ public class SocialAccountService {
    */
   public record Account(
       String userId, AccountStatus status, String nickname, String profileImageUrl) {}
+
+  /**
+   * 탈퇴 회원의 소셜 연결을 제거한다.
+   *
+   * @param userId 탈퇴 사용자 ID
+   * @throws BusinessException 소셜 연결이 이미 변경된 경우
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void removeForWithdrawal(String userId) {
+    if (socialIdentityRepository.deleteAllByUserId(userId) != 1) {
+      throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
+    }
+  }
 }

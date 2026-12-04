@@ -247,7 +247,7 @@ class FocusReflectionPersistenceTest {
     RetrospectiveQueryService queryService =
         new RetrospectiveQueryService(focusReflectionRepository, reflectionDistractionRepository);
     RetrospectiveFacade facade =
-        new RetrospectiveFacade(commandService, queryService, focusQueryService);
+        new RetrospectiveFacade(commandService, queryService, focusQueryService, userId -> true);
     FocusReflectionCreateResult created =
         facade.createReflection(
             new CreateFocusReflectionCommand(
@@ -357,7 +357,8 @@ class FocusReflectionPersistenceTest {
         new RetrospectiveCommandService(
             focusReflectionRepository, reflectionDistractionRepository, clock),
         new RetrospectiveQueryService(focusReflectionRepository, reflectionDistractionRepository),
-        focusQueryService);
+        focusQueryService,
+        userId -> true);
   }
 
   private User persistUser(LocalDateTime createdAt) {

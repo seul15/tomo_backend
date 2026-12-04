@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.tomo.common.auth.exception.AuthErrorCode;
+import com.tomo.common.auth.session.ActiveUserWriteLock;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.focus.entity.FocusSessionStatus;
@@ -27,7 +28,6 @@ import com.tomo.focus.service.query.FocusSessionListQuery;
 import com.tomo.todo.exception.TodoErrorCode;
 import com.tomo.todo.service.TodoFocusQueryService;
 import com.tomo.todo.service.model.TodoFocusAccess;
-import com.tomo.user.service.UserFocusSessionLockService;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -48,7 +48,7 @@ class FocusFacadeTest {
   @Mock private FocusStatusCommandService focusStatusCommandService;
   @Mock private FocusQueryService focusQueryService;
   @Mock private TodoFocusQueryService todoFocusQueryService;
-  @Mock private UserFocusSessionLockService userFocusSessionLockService;
+  @Mock private ActiveUserWriteLock userFocusSessionLockService;
 
   private FocusFacade focusFacade;
 

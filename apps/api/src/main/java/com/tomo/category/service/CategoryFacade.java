@@ -4,6 +4,7 @@ import com.tomo.category.service.command.CreateCategoryCommand;
 import com.tomo.category.service.command.UpdateCategoryCommand;
 import com.tomo.category.service.model.CategoryListResult;
 import com.tomo.common.auth.exception.AuthErrorCode;
+import com.tomo.common.auth.session.ActiveUserWriteLock;
 import com.tomo.common.exception.BusinessException;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.slf4j.Logger;
@@ -18,20 +19,25 @@ public class CategoryFacade {
 
   private final CategoryCommandService categoryCommandService;
   private final CategoryQueryService categoryQueryService;
+  private final ActiveUserWriteLock activeUserWriteLock;
 
   /**
    * 카테고리 생성·변경·조회 서비스를 주입받는다.
    *
    * @param categoryCommandService 카테고리 생성·변경 서비스
    * @param categoryQueryService 카테고리 조회 서비스
+   * @param activeUserWriteLock 탈퇴와 쓰기 요청을 직렬화하는 사용자 잠금 계약
    */
   @SuppressFBWarnings(
       value = "EI_EXPOSE_REP2",
       justification = "Spring이 관리하는 서비스 빈을 공유 의존성으로 주입받는다.")
   public CategoryFacade(
-      CategoryCommandService categoryCommandService, CategoryQueryService categoryQueryService) {
+      CategoryCommandService categoryCommandService,
+      CategoryQueryService categoryQueryService,
+      ActiveUserWriteLock activeUserWriteLock) {
     this.categoryCommandService = categoryCommandService;
     this.categoryQueryService = categoryQueryService;
+    this.activeUserWriteLock = activeUserWriteLock;
   }
 
   /**
@@ -47,6 +53,7 @@ public class CategoryFacade {
       throw new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN);
     }
 
+    activeUserWriteLock.requireActiveUser(command.userId());
     categoryCommandService.createCategory(command.userId(), command.categoryName());
   }
 
@@ -81,6 +88,7 @@ public class CategoryFacade {
       throw new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN);
     }
 
+    activeUserWriteLock.requireActiveUser(command.userId());
     categoryCommandService.updateCategory(
         command.userId(), command.categoryId(), command.categoryName());
   }
@@ -100,6 +108,7 @@ public class CategoryFacade {
       throw new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN);
     }
 
+    activeUserWriteLock.requireActiveUser(userId);
     categoryCommandService.deleteCategory(userId, categoryId);
   }
 }

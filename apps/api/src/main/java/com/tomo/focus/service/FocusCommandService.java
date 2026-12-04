@@ -15,6 +15,7 @@ import com.tomo.focus.service.command.LinkFocusSessionTodoCommand;
 import com.tomo.focus.service.command.StartFocusSessionCommand;
 import com.tomo.focus.service.model.FocusSessionResult;
 import com.tomo.focus.service.model.FocusSessionTodoLinkResult;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -23,11 +24,12 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 집중 세션 생성 업무를 수행한다. */
 @Service
-public class FocusCommandService {
+public class FocusCommandService implements FocusWithdrawalService {
   private static final Logger LOG = LoggerFactory.getLogger(FocusCommandService.class);
   private static final List<FocusSessionStatus> ACTIVE_STATUSES =
       List.of(
@@ -54,6 +56,7 @@ public class FocusCommandService {
    * @param outboxPublisher Redis 동기화 Outbox 기록기
    * @param clock UTC 기준 시계
    */
+  @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
   public FocusCommandService(
       FocusSessionRepository focusSessionRepository,
       FocusRoundRepository focusRoundRepository,
@@ -188,5 +191,28 @@ public class FocusCommandService {
       LOG.debug("집중 세션 시작 요청 유효성 검증 실패");
       throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
     }
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public List<String> findSessionIdsForWithdrawal(String userId) {
+    return focusSessionRepository.findSessionIdsByUserId(userId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void deleteAllByUserId(String userId) {
+    List<FocusSession> sessions = focusSessionRepository.findAllByUserIdForUpdate(userId);
+    if (sessions.isEmpty()) {
+      return;
+    }
+    List<String> sessionIds = sessions.stream().map(FocusSession::getId).toList();
+    LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.MILLIS);
+    outboxPublisher.replaceWithAccountDeletionEvents(sessions, now);
+    focusIntervalRepository.deleteAllBySessionIds(sessionIds);
+    focusRoundRepository.deleteAllBySessionIds(sessionIds);
+    focusSessionRepository.deleteAllByUserId(userId);
   }
 }

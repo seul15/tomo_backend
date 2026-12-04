@@ -2,6 +2,7 @@ package com.tomo.todo.service;
 
 import com.tomo.category.service.CategoryTodoQueryService;
 import com.tomo.common.auth.exception.AuthErrorCode;
+import com.tomo.common.auth.session.ActiveUserWriteLock;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.todo.service.command.CreateTodoCommand;
@@ -27,6 +28,7 @@ public class TodoFacade {
   private final TodoCommandService todoCommandService;
   private final TodoQueryService todoQueryService;
   private final CategoryTodoQueryService categoryTodoQueryService;
+  private final ActiveUserWriteLock activeUserWriteLock;
 
   /**
    * To-do 생성·변경·조회 서비스와 카테고리 조회 인터페이스를 주입받는다.
@@ -34,6 +36,7 @@ public class TodoFacade {
    * @param todoCommandService To-do 생성·변경 서비스
    * @param todoQueryService To-do 조회 서비스
    * @param categoryTodoQueryService 공부 카테고리 존재 조회 인터페이스
+   * @param activeUserWriteLock 탈퇴와 쓰기 요청을 직렬화하는 사용자 잠금 계약
    */
   @SuppressFBWarnings(
       value = "EI_EXPOSE_REP2",
@@ -41,10 +44,12 @@ public class TodoFacade {
   public TodoFacade(
       TodoCommandService todoCommandService,
       TodoQueryService todoQueryService,
-      CategoryTodoQueryService categoryTodoQueryService) {
+      CategoryTodoQueryService categoryTodoQueryService,
+      ActiveUserWriteLock activeUserWriteLock) {
     this.todoCommandService = todoCommandService;
     this.todoQueryService = todoQueryService;
     this.categoryTodoQueryService = categoryTodoQueryService;
+    this.activeUserWriteLock = activeUserWriteLock;
   }
 
   /**
@@ -61,6 +66,7 @@ public class TodoFacade {
     }
 
     TodoCommandService.validateCreateCommand(command);
+    activeUserWriteLock.requireActiveUser(command.userId());
 
     if (!categoryTodoQueryService.existsUserCategory(command.userId(), command.category())) {
       LOG.debug("To-do 생성 거부. 사용자 소유 카테고리가 존재하지 않음");
@@ -85,6 +91,7 @@ public class TodoFacade {
     }
 
     TodoCommandService.validateUpdateCommand(command);
+    activeUserWriteLock.requireActiveUser(command.userId());
 
     if (command.category() != null
         && !categoryTodoQueryService.existsUserCategory(command.userId(), command.category())) {
@@ -111,6 +118,7 @@ public class TodoFacade {
     }
 
     TodoCommandService.validateDeleteTodoId(todoId);
+    activeUserWriteLock.requireActiveUser(userId);
     todoCommandService.deleteTodo(userId, todoId);
   }
 
@@ -129,6 +137,7 @@ public class TodoFacade {
     }
 
     TodoCommandService.validateUpdateCompletionCommand(command);
+    activeUserWriteLock.requireActiveUser(command.userId());
     todoCommandService.updateTodoCompletion(command);
   }
 

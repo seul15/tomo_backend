@@ -25,11 +25,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 집중 회고 작성 및 수정 업무를 수행한다. */
 @Service
-public class RetrospectiveCommandService {
+public class RetrospectiveCommandService implements RetrospectiveWithdrawalService {
   private static final Logger LOG = LoggerFactory.getLogger(RetrospectiveCommandService.class);
 
   /** 최소 집중도 점수. */
@@ -307,5 +308,16 @@ public class RetrospectiveCommandService {
     }
     String trimmed = text.strip();
     return trimmed.isEmpty() ? null : trimmed;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void deleteBySessionIds(List<String> sessionIds) {
+    if (sessionIds.isEmpty()) {
+      return;
+    }
+    reflectionDistractionRepository.deleteAllBySessionIds(sessionIds);
+    focusReflectionRepository.deleteAllBySessionIds(sessionIds);
   }
 }

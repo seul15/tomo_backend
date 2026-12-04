@@ -92,6 +92,7 @@ class LoginSessionFacadeTest {
     when(session.getId()).thenReturn(SESSION_ID);
     when(accessTokenProvider.issue(USER_ID, SESSION_ID, NOW.plus(ACCESS_TTL))).thenReturn("access");
     when(refreshTokenService.issue(SESSION_ID, EXPIRES_AT)).thenReturn(NEW_REFRESH);
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
 
     // when
     TokenRefreshResult result = facade.issueForActiveUser(USER_ID);

@@ -13,6 +13,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.tomo.common.auth.session.ActiveUserWriteLock;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.focus.entity.FocusInterval;
@@ -29,8 +30,6 @@ import com.tomo.focus.service.command.ChangeFocusSessionStatusCommand;
 import com.tomo.focus.service.command.ExtendFocusSessionCommand;
 import com.tomo.focus.service.model.ActiveFocusSessionResult;
 import com.tomo.focus.service.model.FocusSessionStatusChangeOutcome;
-import com.tomo.user.repository.UserRepository;
-import com.tomo.user.service.UserFocusSessionLockService;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -55,8 +54,7 @@ class FocusStatusCommandServiceTest {
   @Mock private FocusRoundRepository focusRoundRepository;
   @Mock private FocusIntervalRepository focusIntervalRepository;
   @Mock private FocusSessionOutboxPublisher outboxPublisher;
-  @Mock private UserFocusSessionLockService userFocusSessionLockService;
-  @Mock private UserRepository userRepository;
+  @Mock private ActiveUserWriteLock userFocusSessionLockService;
 
   private FocusStatusCommandService service;
 
@@ -70,7 +68,6 @@ class FocusStatusCommandServiceTest {
             focusIntervalRepository,
             outboxPublisher,
             userFocusSessionLockService,
-            userRepository,
             clock);
   }
 
@@ -723,7 +720,6 @@ class FocusStatusCommandServiceTest {
         focusIntervalRepository,
         outboxPublisher,
         userFocusSessionLockService,
-        userRepository,
         Clock.fixed(dateTime.toInstant(ZoneOffset.UTC), ZoneOffset.UTC));
   }
 

@@ -9,6 +9,7 @@ import com.tomo.focus.repository.FocusSessionOutboxRepository;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import org.springframework.stereotype.Component;
 
 /** 집중 세션 접속 정보의 Transactional Outbox 이벤트를 기록한다. */
@@ -43,15 +44,42 @@ public class FocusSessionOutboxPublisher {
         session.getStatus().isTerminal()
             ? FocusSessionOutboxEventType.DELETE_SESSION
             : FocusSessionOutboxEventType.SYNC_SESSION;
+    publishEvent(session, eventType, session.getEventVersion(), now);
+  }
+
+  /**
+   * 탈퇴 세션의 기존 이벤트를 제거하고 마지막 버전 이후의 Redis 삭제 이벤트를 기록한다.
+   *
+   * @param sessions 삭제 대상 집중 세션
+   * @param now 이벤트 생성 시각(UTC)
+   */
+  public void replaceWithAccountDeletionEvents(List<FocusSession> sessions, LocalDateTime now) {
+    if (sessions.isEmpty()) {
+      return;
+    }
+    outboxRepository.deleteAllBySessionIds(sessions.stream().map(FocusSession::getId).toList());
+    for (FocusSession session : sessions) {
+      publishEvent(
+          session,
+          FocusSessionOutboxEventType.DELETE_SESSION,
+          Math.addExact(session.getEventVersion(), 1L),
+          now);
+    }
+  }
+
+  private void publishEvent(
+      FocusSession session,
+      FocusSessionOutboxEventType eventType,
+      long eventVersion,
+      LocalDateTime now) {
     String payload =
         serialize(
             new FocusSessionOutboxPayload(
                 session.getUserId(),
                 session.getLastSeenAt().toInstant(ZoneOffset.UTC).toEpochMilli(),
-                Long.toString(session.getEventVersion())));
+                Long.toString(eventVersion)));
     outboxRepository.save(
-        new FocusSessionOutbox(
-            session.getId(), eventType, session.getEventVersion(), payload, now));
+        new FocusSessionOutbox(session.getId(), eventType, eventVersion, payload, now));
   }
 
   private String serialize(FocusSessionOutboxPayload payload) {
