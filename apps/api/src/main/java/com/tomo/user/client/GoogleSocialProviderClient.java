@@ -53,6 +53,16 @@ public class GoogleSocialProviderClient implements SocialProviderClient {
     return fetchProfile(exchangeAccessToken(authorizationCode, codeVerifier));
   }
 
+  /**
+   * 탈퇴용 Google 인가 코드와 PKCE를 검증하고 기존 회원의 Google 계정 권한을 철회한다.
+   *
+   * <p>토큰 교환 후 조회한 sub가 현재 회원의 소셜 고유 ID와 일치할 때만 권한 철회 요청을 보낸다.
+   *
+   * @param authorizationCode 탈퇴 인증에서 발급된 일회용 인가 코드
+   * @param codeVerifier Google PKCE(S256) 원본 검증값
+   * @param expectedProviderSubject 현재 회원의 Google 고유 사용자 ID
+   * @throws BusinessException 인증 정보가 유효하지 않거나 계정이 다르거나 권한 철회에 실패한 경우
+   */
   @Override
   public void verifyAndDisconnect(
       String authorizationCode, String codeVerifier, String expectedProviderSubject) {

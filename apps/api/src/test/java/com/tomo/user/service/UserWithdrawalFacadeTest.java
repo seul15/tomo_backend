@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.tomo.category.service.CategoryWithdrawalService;
+import com.tomo.common.auth.exception.AuthErrorCode;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.focus.service.FocusWithdrawalService;
@@ -202,6 +203,70 @@ class UserWithdrawalFacadeTest {
                 assertThat(exception.getErrorCode())
                     .isEqualTo(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT));
     verifyNoInteractions(socialLoginFacade, userCommandService, transactionManager);
+  }
+
+  @Test
+  @DisplayName("DB 탈퇴 커밋 후 분산 락 해제에 실패해도 탈퇴 성공을 유지한다")
+  void preservesSuccessWhenUnlockFails() throws Exception {
+    // given
+    prepareAuthenticatedWithdrawal();
+    when(transactionManager.getTransaction(any(TransactionDefinition.class)))
+        .thenReturn(transactionStatus);
+    when(loginSessionService.invalidateAllForWithdrawal(USER_ID, SESSION_ID))
+        .thenReturn(List.of(new LoginSessionService.DeletedSession(SESSION_ID, EXPIRES_AT)));
+    doThrow(new IllegalStateException("Redis unavailable")).when(lock).unlock();
+
+    // when
+    Throwable thrown = catchThrowable(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null));
+
+    // then
+    assertThat(thrown).isNull();
+    verify(transactionManager).commit(transactionStatus);
+    verify(loginSessionFacade).revokeAfterCommittedDeletion(SESSION_ID, EXPIRES_AT);
+    verify(lock).unlock();
+  }
+
+  @Test
+  @DisplayName("분산 락 소유권 조회 실패가 기존 탈퇴 업무 예외를 덮지 않는다")
+  void preservesOriginalFailureWhenLockCheckFails() throws Exception {
+    // given
+    prepareAuthenticatedWithdrawal();
+    BusinessException original = new BusinessException(UserErrorCode.ACCOUNT_DELETION_FORBIDDEN);
+    doThrow(original)
+        .when(socialLoginFacade)
+        .verifyAndDisconnect(SocialProvider.KAKAO, "123", "code", null);
+    when(lock.isHeldByCurrentThread()).thenThrow(new IllegalStateException("Redis unavailable"));
+
+    // when
+    Throwable thrown = catchThrowable(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null));
+
+    // then
+    assertThat(thrown).isSameAs(original);
+    verifyNoInteractions(transactionManager, loginSessionFacade);
+    verify(lock, never()).unlock();
+  }
+
+  @Test
+  @DisplayName("탈퇴 이후 기존 세션으로 반복 요청하면 OAuth 호출 전에 인증을 거부한다")
+  void rejectsWithdrawalWithInvalidSession() throws Exception {
+    // given
+    when(redissonClient.getLock(LOCK_KEY)).thenReturn(lock);
+    when(lock.tryLock(0, TimeUnit.SECONDS)).thenReturn(true);
+    when(lock.isHeldByCurrentThread()).thenReturn(true);
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(false);
+
+    // when
+    Throwable thrown = catchThrowable(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(AuthErrorCode.INVALID_ACCESS_TOKEN));
+    verifyNoInteractions(
+        userCommandService, socialLoginFacade, transactionManager, loginSessionFacade);
+    verify(lock).unlock();
   }
 
   private void prepareAuthenticatedWithdrawal() throws InterruptedException {

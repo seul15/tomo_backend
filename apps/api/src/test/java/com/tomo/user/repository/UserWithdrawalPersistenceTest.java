@@ -1,12 +1,15 @@
 package com.tomo.user.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.mock;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tomo.category.entity.Category;
 import com.tomo.category.repository.CategoryRepository;
 import com.tomo.category.service.CategoryCommandService;
+import com.tomo.common.auth.exception.AuthErrorCode;
+import com.tomo.common.exception.BusinessException;
 import com.tomo.focus.entity.FocusSessionOutbox;
 import com.tomo.focus.entity.FocusSessionOutboxEventType;
 import com.tomo.focus.repository.FocusIntervalRepository;
@@ -44,6 +47,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -119,7 +123,6 @@ class UserWithdrawalPersistenceTest {
         focusService
             .startSession(new StartFocusSessionCommand(otherId, 25, 5, 1, otherTodo.getId()))
             .sessionId();
-    // 회고 FK 테스트에 필요한 기존 기록을 준비한다.
     FocusReflection reflection =
         reflectionRepository.saveAndFlush(new FocusReflection(focusId, 4, null, "회고", NOW));
     long reflectionId = reflection.getId();
@@ -152,9 +155,10 @@ class UserWithdrawalPersistenceTest {
     SocialAccountService accountService =
         new SocialAccountService(userRepository, socialIdentityRepository);
 
-    // when: 실제 Facade가 사용하는 삭제 순서를 하나의 DataJpaTest 트랜잭션에서 검증한다.
+    // when
     userService.prepareWithdrawal(userId, userService.getWithdrawalIdentity(userId));
-    assertThat(sessionService.invalidateAllForWithdrawal(userId, sessionId)).hasSize(2);
+    List<LoginSessionService.DeletedSession> deletedSessions =
+        sessionService.invalidateAllForWithdrawal(userId, sessionId);
     retrospectiveService.deleteBySessionIds(focusService.findSessionIdsForWithdrawal(userId));
     focusService.deleteAllByUserId(userId);
     todoService.deleteAllByUserId(userId);
@@ -165,6 +169,7 @@ class UserWithdrawalPersistenceTest {
     entityManager.clear();
 
     // then
+    assertThat(deletedSessions).hasSize(2);
     User withdrawn = userRepository.findById(userId).orElseThrow();
     assertThat(withdrawn.getAccountStatus()).isEqualTo(AccountStatus.DELETE);
     assertThat(withdrawn.getNickname()).isNull();
@@ -208,11 +213,59 @@ class UserWithdrawalPersistenceTest {
                 .toList())
         .extracting(FocusSessionOutbox::getEventType)
         .containsExactly(FocusSessionOutboxEventType.SYNC_SESSION);
+  }
 
+  @Test
+  @DisplayName("탈퇴 후 기존 로그인 세션은 인증·재발급에 사용할 수 없고 재가입은 신규 PENDING 계정으로 처리한다")
+  void rejectsOldSessionsAndRejoinsAsNewAccount() {
+    // given
+    String userId = createUser("재가입검증", "rejoin-subject");
+    LoginSessionService sessionService =
+        new LoginSessionService(userRepository, loginSessionRepository, CLOCK);
+    long sessionId =
+        loginSessionRepository.saveAndFlush(new LoginSession(userId, NOW, NOW.plusDays(7))).getId();
+    UserCommandService userService =
+        new UserCommandService(
+            userRepository,
+            socialIdentityRepository,
+            userAgreementRepository,
+            mock(NicknameService.class),
+            mock(ProfileImageService.class),
+            CLOCK);
+    SocialAccountService accountService =
+        new SocialAccountService(userRepository, socialIdentityRepository);
+    userService.prepareWithdrawal(userId, userService.getWithdrawalIdentity(userId));
+    sessionService.invalidateAllForWithdrawal(userId, sessionId);
+    accountService.removeForWithdrawal(userId);
+    userService.completeWithdrawal(userId);
+    entityManager.flush();
+    entityManager.clear();
+
+    // when
+    boolean validAccess = sessionService.isValidAccessSession(userId, sessionId);
+    Throwable refreshFailure =
+        catchThrowable(() -> sessionService.requireRefreshSessionForUpdate(sessionId));
     SocialAccountService.Account rejoined =
-        accountService.findOrCreate(SocialProvider.GOOGLE, "withdraw-subject");
+        accountService.findOrCreate(SocialProvider.GOOGLE, "rejoin-subject");
+
+    // then
+    assertThat(validAccess).isFalse();
+    assertThat(refreshFailure)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(AuthErrorCode.INVALID_REFRESH_TOKEN));
     assertThat(rejoined.userId()).isNotEqualTo(userId);
     assertThat(rejoined.status()).isEqualTo(AccountStatus.PENDING);
+    assertThat(rejoined.nickname()).isNull();
+    assertThat(rejoined.profileImageUrl()).isNull();
+    assertThat(userAgreementRepository.findByUserId(rejoined.userId())).isEmpty();
+    assertThat(loginSessionRepository.findByUserId(rejoined.userId())).isEmpty();
+    assertThat(
+            userRepository.existsByNicknameIgnoreCaseAndIdNotAndAccountStatusNot(
+                "재가입검증", rejoined.userId(), AccountStatus.DELETE))
+        .isFalse();
   }
 
   private String createUser(String nickname, String subject) {

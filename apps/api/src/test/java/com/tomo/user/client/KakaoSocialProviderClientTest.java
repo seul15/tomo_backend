@@ -2,6 +2,7 @@ package com.tomo.user.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -122,8 +123,10 @@ class KakaoSocialProviderClientTest {
         new KakaoSocialProviderClient(http, "rest-api-key", "", "https://example.com/oauth/kakao");
 
     // when
+    Throwable thrown = catchThrowable(() -> client.verifyAndDisconnect("code", null, "different"));
+
     // then
-    assertThatThrownBy(() -> client.verifyAndDisconnect("code", null, "different"))
+    assertThat(thrown)
         .isInstanceOfSatisfying(
             BusinessException.class,
             ex ->
@@ -145,8 +148,10 @@ class KakaoSocialProviderClientTest {
         .thenReturn(mapper.readTree("{\"id\":99999}"));
 
     // when
+    Throwable thrown = catchThrowable(() -> client.verifyAndDisconnect("code", null, "12345"));
+
     // then
-    assertThatThrownBy(() -> client.verifyAndDisconnect("code", null, "12345"))
+    assertThat(thrown)
         .isInstanceOfSatisfying(
             BusinessException.class,
             ex -> assertThat(ex.getErrorCode()).isEqualTo(CommonErrorCode.INTERNAL_SERVER_ERROR));

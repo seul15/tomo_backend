@@ -63,7 +63,9 @@ public class UserCommandService {
   }
 
   /**
-   * 외부 이미지 호출 전 회원 상태와 닉네임 입력을 확인한다.
+   * 외부 이미지 업로드 전 회원 상태와 닉네임 형식·중복 여부를 확인한다.
+   *
+   * <p>불필요한 업로드를 줄이기 위한 사전 검사이며, 실제 저장 시 사용자 행 잠금 아래 다시 검증한다.
    *
    * @param userId 인증된 사용자 ID
    * @param nickname 변경할 닉네임 원문 또는 null
@@ -76,7 +78,7 @@ public class UserCommandService {
             .findById(userId)
             .orElseThrow(() -> new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN));
     requireProfileEditable(user);
-    resolveNickname(user, nickname);
+    resolveAvailableNickname(user, userId, nickname);
   }
 
   /**
@@ -96,11 +98,9 @@ public class UserCommandService {
             .findByIdForUpdate(userId)
             .orElseThrow(() -> new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN));
     requireProfileEditable(user);
-    String nextNickname = resolveNickname(user, nickname);
-    if (!Objects.equals(nextNickname, user.getNickname())
-        && !nicknameService.isAvailable(nextNickname, userId)) {
-      throw new BusinessException(CommonErrorCode.RESOURCE_CONFLICT);
-    }
+
+    String nextNickname = resolveAvailableNickname(user, userId, nickname);
+
     String previousPublicId = user.getProfileImagePublicId();
     String nextUrl = image == null ? user.getProfileImage() : image.url();
     String nextPublicId = image == null ? previousPublicId : image.publicId();
@@ -201,6 +201,15 @@ public class UserCommandService {
     } catch (RuntimeException exception) {
       LOG.warn("미연결 프로필 이미지 정리 실패. 기존 정기 정리 대상으로 유지");
     }
+  }
+
+  private String resolveAvailableNickname(User user, String userId, String requested) {
+    String nickname = resolveNickname(user, requested);
+    if (!Objects.equals(nickname, user.getNickname())
+        && !nicknameService.isAvailable(nickname, userId)) {
+      throw new BusinessException(CommonErrorCode.RESOURCE_CONFLICT);
+    }
+    return nickname;
   }
 
   private String resolveNickname(User user, String requested) {

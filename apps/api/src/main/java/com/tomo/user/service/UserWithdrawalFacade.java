@@ -94,6 +94,8 @@ public class UserWithdrawalFacade {
    *
    * <p>DB 커밋 후 Redis Refresh Token 폐기와 기존 프로필 이미지 정리를 수행한다. 집중 세션의 Redis 데이터는 기존 Outbox를 통해 정리한다.
    *
+   * <p>잠금 해제 실패는 별도 로그로 기록하며, 이미 확정된 업무 처리 결과를 변경하지 않는다.
+   *
    * @param userId 인증된 사용자 ID
    * @param sessionId Access Token의 로그인 세션 ID
    * @param authorizationCode 탈퇴 인증에서 새로 발급받은 일회성 인가 코드
@@ -150,8 +152,13 @@ public class UserWithdrawalFacade {
       userCommandService.deleteUnreferencedImage(result.publicId());
       LOG.info("회원 탈퇴 완료. provider={}", identity.provider());
     } finally {
-      if (lock.isHeldByCurrentThread()) {
-        lock.unlock();
+      // 잠금 해제 실패가 이미 커밋된 탈퇴 결과나 원래 업무 예외를 덮지 않도록 한다.
+      try {
+        if (lock.isHeldByCurrentThread()) {
+          lock.unlock();
+        }
+      } catch (RuntimeException exception) {
+        LOG.error("회원 탈퇴 분산 락 해제 실패. type={}", exception.getClass().getSimpleName());
       }
     }
   }

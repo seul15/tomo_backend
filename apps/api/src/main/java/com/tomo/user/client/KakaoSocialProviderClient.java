@@ -51,6 +51,16 @@ public class KakaoSocialProviderClient implements SocialProviderClient {
     return fetchProfile(exchangeAccessToken(authorizationCode));
   }
 
+  /**
+   * 탈퇴용 Kakao 인가 코드로 본인 계정을 확인하고 서비스 연결을 해제한다.
+   *
+   * <p>조회한 사용자 ID가 현재 회원의 소셜 고유 ID와 일치할 때만 연결을 해제한다. 연결 해제 응답에서도 동일한 사용자 ID를 확인한다.
+   *
+   * @param authorizationCode 탈퇴 인증에서 발급된 일회용 인가 코드
+   * @param unusedVerifier Kakao에서 사용하지 않는 PKCE 검증값
+   * @param expectedProviderSubject 현재 회원의 Kakao 고유 사용자 ID
+   * @throws BusinessException 인증 정보가 유효하지 않거나 계정이 다르거나 연결 해제에 실패한 경우
+   */
   @Override
   public void verifyAndDisconnect(
       String authorizationCode, String unusedVerifier, String expectedProviderSubject) {

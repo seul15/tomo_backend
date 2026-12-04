@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -321,5 +322,30 @@ class UserProfileFacadeTest {
     order.verify(userCommandService).updateProfile(USER_ID, nickname, image);
     order.verify(userCommandService).deleteUnreferencedImage("old-image");
     verify(userCommandService, never()).deleteUnreferencedImage("new-image");
+  }
+
+  @Test
+  @DisplayName("중복 닉네임을 이미지와 함께 요청하면 업로드 없이 충돌을 반환한다")
+  void rejectsDuplicateNicknameBeforeImageUpload() {
+    // given
+    String nickname = "새로운토모";
+    ProfileImageService.UploadFile file =
+        new ProfileImageService.UploadFile("profile.png", "image/png", new byte[] {1, 2, 3});
+    doThrow(new BusinessException(CommonErrorCode.RESOURCE_CONFLICT))
+        .when(userCommandService)
+        .ensureProfileEditable(USER_ID, nickname);
+
+    // when
+    Throwable thrown = catchThrowable(() -> facade.updateProfile(USER_ID, nickname, false, file));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.RESOURCE_CONFLICT));
+    verifyNoInteractions(profileImageService);
+    verify(userCommandService, never()).updateProfile(anyString(), any(), any());
+    verify(userCommandService, never()).deleteUnreferencedImage(any());
   }
 }

@@ -2,6 +2,7 @@ package com.tomo.user.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
@@ -180,8 +181,12 @@ class SocialOauthHttpClientTest {
     form.add("token", "abc");
 
     // when
+    Throwable thrown =
+        catchThrowable(
+            () -> client.postFormWithoutResponseBody("https://example.com/revoke", form));
+
     // then
-    assertThatThrownBy(() -> client.postFormWithoutResponseBody("https://example.com/revoke", form))
+    assertThat(thrown)
         .isInstanceOfSatisfying(
             BusinessException.class,
             ex -> assertThat(ex.getErrorCode()).isEqualTo(CommonErrorCode.INTERNAL_SERVER_ERROR));

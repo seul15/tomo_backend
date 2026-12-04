@@ -2,6 +2,7 @@ package com.tomo.user.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -118,8 +119,11 @@ class GoogleSocialProviderClientTest {
         new GoogleSocialProviderClient(http, "client-id", "", "https://example.com/oauth/google");
 
     // when
+    Throwable thrown =
+        catchThrowable(() -> client.verifyAndDisconnect("code", "A".repeat(43), "different"));
+
     // then
-    assertThatThrownBy(() -> client.verifyAndDisconnect("code", "A".repeat(43), "different"))
+    assertThat(thrown)
         .isInstanceOfSatisfying(
             BusinessException.class,
             ex ->

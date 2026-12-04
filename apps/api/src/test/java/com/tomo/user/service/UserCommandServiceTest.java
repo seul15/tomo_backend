@@ -1,11 +1,12 @@
 package com.tomo.user.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.tomo.common.exception.BusinessException;
@@ -16,6 +17,7 @@ import com.tomo.user.exception.UserErrorCode;
 import com.tomo.user.repository.SocialIdentityRepository;
 import com.tomo.user.repository.UserAgreementRepository;
 import com.tomo.user.repository.UserRepository;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -27,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 
 @ExtendWith(MockitoExtension.class)
 class UserCommandServiceTest {
@@ -99,8 +102,10 @@ class UserCommandServiceTest {
         .thenThrow(new BusinessException(UserErrorCode.INVALID_NICKNAME));
 
     // when
+    Throwable thrown = catchThrowable(() -> service.ensureProfileEditable(USER_ID, "!"));
+
     // then
-    assertThatThrownBy(() -> service.ensureProfileEditable(USER_ID, "!"))
+    assertThat(thrown)
         .isInstanceOfSatisfying(
             BusinessException.class,
             exception ->
@@ -135,6 +140,77 @@ class UserCommandServiceTest {
 
     // then
     verify(profileImageService).deleteQuietly("old-id");
+  }
+
+  @Test
+  @DisplayName("다른 회원이 점유한 닉네임은 외부 이미지 업로드 전 중복으로 거부한다")
+  void rejectsDuplicateNicknameBeforeUpload() {
+    // given
+    User user = mock(User.class);
+    when(user.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);
+    when(user.getNickname()).thenReturn("OldTomo");
+    when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+    when(nicknameService.validate("NewTomo")).thenReturn("NewTomo");
+    when(nicknameService.isAvailable("NewTomo", USER_ID)).thenReturn(false);
+
+    // when
+    Throwable thrown = catchThrowable(() -> service.ensureProfileEditable(USER_ID, "NewTomo"));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.RESOURCE_CONFLICT));
+    verifyNoInteractions(profileImageService);
+  }
+
+  @Test
+  @DisplayName("사전 확인 이후 닉네임이 점유되면 최종 저장 단계에서 충돌을 반환한다")
+  void rejectsNicknameTakenBeforeUpdate() {
+    // given
+    User user = mock(User.class);
+    when(user.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);
+    when(user.getNickname()).thenReturn("OldTomo");
+    when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
+    when(nicknameService.validate("NewTomo")).thenReturn("NewTomo");
+    when(nicknameService.isAvailable("NewTomo", USER_ID)).thenReturn(false);
+
+    // when
+    Throwable thrown = catchThrowable(() -> service.updateProfile(USER_ID, "NewTomo", null));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.RESOURCE_CONFLICT));
+    verify(userRepository).findByIdForUpdate(USER_ID);
+    verifyNoMoreInteractions(userRepository);
+  }
+
+  @Test
+  @DisplayName("닉네임 조회 이후 발생한 MySQL UNIQUE 충돌도 RESOURCE_CONFLICT로 변환한다")
+  void mapsDuplicateKeyDuringUpdate() {
+    // given
+    User user = activeUser();
+    when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
+    when(nicknameService.validate("NewTomo")).thenReturn("NewTomo");
+    when(nicknameService.isAvailable("NewTomo", USER_ID)).thenReturn(true);
+    when(userRepository.updateActiveProfile(USER_ID, "NewTomo", "old-url", "old-id", NOW))
+        .thenThrow(
+            new DataIntegrityViolationException(
+                "duplicate key", new SQLException("duplicate key", "23000", 1062)));
+
+    // when
+    Throwable thrown = catchThrowable(() -> service.updateProfile(USER_ID, "NewTomo", null));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.RESOURCE_CONFLICT));
   }
 
   private User activeUser() {
