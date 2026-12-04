@@ -10,5 +10,6 @@ public interface UserFocusSessionLockService extends ActiveUserWriteLock {
    * @param userId 인증된 사용자 ID
    * @return 사용자가 집중 세션을 생성할 권한이 있으면 true
    */
+  @Override
   boolean lockUser(String userId);
 }

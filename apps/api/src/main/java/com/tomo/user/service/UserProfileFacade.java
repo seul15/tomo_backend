@@ -11,7 +11,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 사용자 정보와 소셜 계정 정보를 조합하여 프로필 조회 기능을 제공한다. */
+/** 사용자 계정·프로필 조회 및 프로필 수정 흐름을 조정한다. */
 @Service
 public class UserProfileFacade {
   private static final Logger LOG = LoggerFactory.getLogger(UserProfileFacade.class);
@@ -22,12 +22,12 @@ public class UserProfileFacade {
   private final ProfileImageService profileImageService;
 
   /**
-   * 프로필 조회 서비스를 주입받는다.
+   * 프로필 조회·수정 및 외부 이미지 처리에 필요한 서비스를 주입받는다.
    *
    * @param userProfileQueryService 사용자 프로필 조회 서비스
    * @param socialIdentityQueryService 소셜 계정 조회 서비스
-   * @param userCommandService 프로필 변경 트랜잭션
-   * @param profileImageService 기존 프로필 이미지 서비스
+   * @param userCommandService 회원 프로필 변경 서비스
+   * @param profileImageService 프로필 이미지 검증·업로드 서비스
    */
   @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
   public UserProfileFacade(
@@ -58,13 +58,18 @@ public class UserProfileFacade {
   }
 
   /**
-   * 전달된 프로필 항목만 변경한다. 외부 이미지 호출은 DB 트랜잭션 밖에서 실행한다.
+   * 인증된 사용자의 프로필에서 요청된 항목만 변경한다.
+   *
+   * <p>닉네임과 이미지는 독립적으로 수정할 수 있으며, 이미지 업로드와 기본 이미지 복원을 동시에 요청할 수 없다.
+   *
+   * <p>외부 이미지 업로드는 DB 트랜잭션 밖에서 수행한다. DB 저장에 실패하면 신규 업로드 이미지의 보상 삭제를 시도하고, 저장에 성공하면 기존 이미지의 참조 여부를
+   * 확인하여 정리한다.
    *
    * @param userId 인증된 사용자 ID
-   * @param nickname 닉네임 원문 또는 null
+   * @param nickname 변경할 닉네임 원문. null이면 기존 값 유지
    * @param resetImage 기본 이미지 복원 여부
-   * @param file 선택 이미지 파일
-   * @throws BusinessException 요청 또는 프로필 변경이 유효하지 않은 경우
+   * @param file 선택 프로필 이미지 파일
+   * @throws BusinessException 요청값, 회원 상태, 닉네임 또는 이미지가 유효하지 않은 경우
    */
   public void updateProfile(
       String userId, String nickname, boolean resetImage, ProfileImageService.UploadFile file) {

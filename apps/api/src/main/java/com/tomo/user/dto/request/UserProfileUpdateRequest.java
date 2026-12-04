@@ -17,18 +17,18 @@ import java.io.IOException;
 @Schema(description = "프로필 수정 요청")
 @JsonDeserialize(using = UserProfileUpdateRequest.Deserializer.class)
 public record UserProfileUpdateRequest(
-    @Schema(description = "완성형 한글·영문·숫자 2~12자. 누락 또는 null은 유지", example = "집중토모") String nickname,
-    @Schema(description = "true이면 기본 이미지 복원. 파일과 동시 전달 불가", example = "false")
+    @Schema(
+            description = "변경할 닉네임. 완성형 한글·영문·숫자 2~12자. 누락 또는 null이면 기존 값 유지",
+            example = "집중토모",
+            minLength = 2,
+            maxLength = 12,
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String nickname,
+    @Schema(
+            description = "기본 프로필 이미지 복원 여부. true이면 복원하며 file과 동시 전달 불가",
+            example = "false",
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         Boolean resetProfileImage) {
-
-  /**
-   * 변경할 닉네임 원문을 반환한다.
-   *
-   * @return 닉네임 또는 null
-   */
-  public String nicknameValue() {
-    return nickname;
-  }
 
   /**
    * 명시적으로 true인 경우에만 기본 이미지 복원을 요청한다.

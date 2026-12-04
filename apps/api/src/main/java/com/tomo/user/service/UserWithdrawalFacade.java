@@ -82,16 +82,23 @@ public class UserWithdrawalFacade {
   }
 
   /**
-   * 현재 세션과 소셜 본인 확인이 유효한 회원을 탈퇴 처리한다.
+   * 소셜 OAuth 본인 확인을 완료한 회원의 계정과 연관 데이터를 삭제한다.
    *
-   * <p>OAuth 연결 해제는 DB 트랜잭션 밖에서 실행한다. 연관 데이터의 삭제는 하나의 DB 트랜잭션으로 처리하고, Redis 로그인 토큰 및 업로드 이미지 정리는 DB
-   * 커밋 후 실행한다.
+   * <p>사용자별 분산 락으로 동일 회원의 중복 탈퇴 요청을 방지한다. 현재 로그인 세션과 소셜 계정 정보를 확인한 뒤 Google 또는 Kakao의 인가 코드를 검증하고
+   * 연결을 해제한다.
+   *
+   * <p>외부 OAuth 요청은 DB 트랜잭션 밖에서 수행한다. 회원 행 잠금 아래 로그인 세션, 학습 기록, 소셜 연결 및 약관 동의 이력을 삭제하고 회원 상태를
+   * DELETE로 전환한다.
+   *
+   * <p>필수 DB 처리 실패 시 전체 트랜잭션을 롤백한다. 단, 이미 완료된 소셜 연결 해제는 DB 롤백으로 복원되지 않는다.
+   *
+   * <p>DB 커밋 후 Redis Refresh Token 폐기와 기존 프로필 이미지 정리를 수행한다. 집중 세션의 Redis 데이터는 기존 Outbox를 통해 정리한다.
    *
    * @param userId 인증된 사용자 ID
    * @param sessionId Access Token의 로그인 세션 ID
-   * @param authorizationCode 새 OAuth 인가 코드
-   * @param codeVerifier Google PKCE 검증값 또는 null
-   * @throws BusinessException 인증 실패, 중복 요청 충돌 또는 데이터 처리 실패
+   * @param authorizationCode 탈퇴 인증에서 새로 발급받은 일회성 인가 코드
+   * @param codeVerifier Google PKCE 원본 검증값. Kakao는 null
+   * @throws BusinessException 인증 실패, 탈퇴 권한 없음, 중복 요청 또는 데이터 처리 실패
    * @throws IllegalStateException 트랜잭션 결과가 없는 경우
    */
   public void withdraw(
@@ -155,7 +162,8 @@ public class UserWithdrawalFacade {
     List<LoginSessionService.DeletedSession> sessions =
         loginSessionService.invalidateAllForWithdrawal(userId, sessionId);
     List<String> sessionIds = focusWithdrawalService.findSessionIdsForWithdrawal(userId);
-    // 회고 → 집중 세션 → To-do 순으로 삭제해 FK 제약을 유지한다.
+    // FK 제약에 따라 회고와 방해요소를 먼저 삭제하고,
+    // 집중 세션의 하위 기록과 세션을 삭제한 뒤 To-do를 삭제한다.
     retrospectiveWithdrawalService.deleteBySessionIds(sessionIds);
     focusWithdrawalService.deleteAllByUserId(userId);
     todoWithdrawalService.deleteAllByUserId(userId);

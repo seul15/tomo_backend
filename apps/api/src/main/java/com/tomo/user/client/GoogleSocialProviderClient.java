@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
-/** Google 인가 코드와 PKCE로 소셜 사용자를 검증한다. */
+/** Google 인가 코드와 PKCE를 검증하고 회원 탈퇴 시 OAuth 권한을 철회한다. */
 @Component
 public class GoogleSocialProviderClient implements SocialProviderClient {
   private static final String TOKEN_URL = "https://oauth2.googleapis.com/token";

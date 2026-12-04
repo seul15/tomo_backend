@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -24,6 +25,7 @@ import com.tomo.user.service.UserWithdrawalFacade;
 import com.tomo.user.service.model.TokenRefreshResult;
 import com.tomo.user.service.model.UserProfileResult;
 import io.jsonwebtoken.Jwts;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -35,6 +37,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
@@ -208,16 +211,11 @@ class UserControllerTest {
             "request.json",
             MediaType.APPLICATION_JSON_VALUE,
             """
-                {"nickname":"집중토모","agreements":{"age14OrOlder":true,"termsAgreed":true,"privacyAgreed":true}}
-                """
-                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        {"nickname":"집중토모","agreements":{"age14OrOlder":true,"termsAgreed":true,"privacyAgreed":true}}
+                        """
+                .getBytes(StandardCharsets.UTF_8));
     when(userSignupFacade.completeSignup(
-            org.mockito.ArgumentMatchers.eq("Bearer signup-jwt"),
-            org.mockito.ArgumentMatchers.eq("집중토모"),
-            org.mockito.ArgumentMatchers.eq(true),
-            org.mockito.ArgumentMatchers.eq(true),
-            org.mockito.ArgumentMatchers.eq(true),
-            org.mockito.ArgumentMatchers.isNull()))
+            eq("Bearer signup-jwt"), eq("집중토모"), eq(true), eq(true), eq(true), isNull()))
         .thenReturn(
             new UserSignupFacade.SignupResult(
                 new TokenRefreshResult("access", "refresh", 3600, 604800),
@@ -245,16 +243,16 @@ class UserControllerTest {
             "request.json",
             MediaType.APPLICATION_JSON_VALUE,
             """
-                    {
-                      "nickname": "집중토모",
-                      "agreements": {
-                        "age14OrOlder": true,
-                        "termsAgreed": true,
-                        "privacyAgreed": true
-                      }
-                    }
-                    """
-                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                            {
+                              "nickname": "집중토모",
+                              "agreements": {
+                                "age14OrOlder": true,
+                                "termsAgreed": true,
+                                "privacyAgreed": true
+                              }
+                            }
+                            """
+                .getBytes(StandardCharsets.UTF_8));
 
     MockMultipartFile first =
         new MockMultipartFile("file", "first.png", "image/png", new byte[] {1});
@@ -286,16 +284,16 @@ class UserControllerTest {
             "request.json",
             MediaType.APPLICATION_JSON_VALUE,
             """
-                    {
-                      "nickname": "집중토모",
-                      "agreements": {
-                        "age14OrOlder": true,
-                        "termsAgreed": true,
-                        "privacyAgreed": true
-                      }
-                    }
-                    """
-                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                            {
+                              "nickname": "집중토모",
+                              "agreements": {
+                                "age14OrOlder": true,
+                                "termsAgreed": true,
+                                "privacyAgreed": true
+                              }
+                            }
+                            """
+                .getBytes(StandardCharsets.UTF_8));
 
     when(userSignupFacade.completeSignup(
             eq("Bearer signup-jwt"), eq("집중토모"), eq(true), eq(true), eq(true), isNull()))
@@ -319,39 +317,50 @@ class UserControllerTest {
     when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
 
     // when
-    mockMvc
-        .perform(
-            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
-                    PATH + "/withdrawal")
+    ResultActions result =
+        mockMvc.perform(
+            post(PATH + "/withdrawal")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"authorizationCode\":\"new-code\"}"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.success").value(true))
-        .andExpect(jsonPath("$.data").doesNotExist());
+                .content(
+                    """
+                    {"authorizationCode":"new-code"}
+                    """));
 
     // then
-    org.mockito.Mockito.verify(userWithdrawalFacade)
-        .withdraw(USER_ID, SESSION_ID, "new-code", null);
+    result
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.data").doesNotExist())
+        .andExpect(jsonPath("$.meta.requestId").exists())
+        .andExpect(jsonPath("$.meta.timestamp").isNotEmpty());
+
+    verify(userWithdrawalFacade).withdraw(USER_ID, SESSION_ID, "new-code", null);
   }
 
   @Test
   @DisplayName("회원 탈퇴에는 기존 Access Token 인증이 필요하다")
   void rejectsUnauthenticatedWithdrawal() throws Exception {
     // when
-    // then
-    mockMvc
-        .perform(
-            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
-                    PATH + "/withdrawal")
+    ResultActions result =
+        mockMvc.perform(
+            post(PATH + "/withdrawal")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"authorizationCode\":\"new-code\"}"))
-        .andExpect(status().isUnauthorized());
-    org.mockito.Mockito.verifyNoInteractions(userWithdrawalFacade);
+                .content(
+                    """
+                    {"authorizationCode":"new-code"}
+                    """));
+
+    // then
+    result
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.error.code").value("INVALID_ACCESS_TOKEN"));
+
+    verifyNoInteractions(userWithdrawalFacade);
   }
 
   @Test
-  @DisplayName("PATCH 프로필의 문자열 Boolean은 거부한다")
+  @DisplayName("PATCH 프로필의 문자열 Boolean은 400 INVALID_REQUEST로 거부한다")
   void rejectsCoercedResetValue() throws Exception {
     // given
     when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
@@ -359,18 +368,22 @@ class UserControllerTest {
         new MockMultipartFile(
             "request",
             "",
-            "application/json",
-            "{\"resetProfileImage\":\"true\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            MediaType.APPLICATION_JSON_VALUE,
+            "{\"resetProfileImage\":\"true\"}".getBytes(StandardCharsets.UTF_8));
 
     // when
-    // then
-    mockMvc
-        .perform(
-            multipart(org.springframework.http.HttpMethod.PATCH, PATH + "/profile")
+    ResultActions result =
+        mockMvc.perform(
+            multipart(HttpMethod.PATCH, PATH + "/profile")
                 .file(body)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken()))
-        .andExpect(status().isBadRequest());
-    org.mockito.Mockito.verifyNoInteractions(userProfileFacade);
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken()));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
+
+    verifyNoInteractions(userProfileFacade);
   }
 
   @Test
@@ -382,20 +395,25 @@ class UserControllerTest {
         new MockMultipartFile(
             "request",
             "",
-            "application/json",
-            "{\"nickname\":\"NewTomo\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            MediaType.APPLICATION_JSON_VALUE,
+            "{\"nickname\":\"NewTomo\"}".getBytes(StandardCharsets.UTF_8));
 
     // when
-    mockMvc
-        .perform(
-            multipart(org.springframework.http.HttpMethod.PATCH, PATH + "/profile")
+    ResultActions result =
+        mockMvc.perform(
+            multipart(HttpMethod.PATCH, PATH + "/profile")
                 .file(body)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken()))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data").doesNotExist());
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken()));
 
     // then
-    org.mockito.Mockito.verify(userProfileFacade).updateProfile(USER_ID, "NewTomo", false, null);
+    result
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.data").doesNotExist())
+        .andExpect(jsonPath("$.meta.requestId").exists())
+        .andExpect(jsonPath("$.meta.timestamp").isNotEmpty());
+
+    verify(userProfileFacade).updateProfile(USER_ID, "NewTomo", false, null);
   }
 
   private String accessToken() {

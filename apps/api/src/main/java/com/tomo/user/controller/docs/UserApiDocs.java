@@ -38,97 +38,97 @@ public interface UserApiDocs {
       summary = "최초 프로필 등록 및 가입 완료",
       description =
           """
-                  Signup Token으로 기본 프로필과 필수 동의 3개를 저장하고 회원가입을 완료합니다.
-                  가입 완료 후 기존 로그인 세션 발급 기능을 통해 Access Token과 Refresh Token을 반환합니다.
+                            Signup Token으로 기본 프로필과 필수 동의 3개를 저장하고 회원가입을 완료합니다.
+                            가입 완료 후 기존 로그인 세션 발급 기능을 통해 Access Token과 Refresh Token을 반환합니다.
 
-                  ### 요청 방법
-                  - `POST /api/v1/users/me/profile`
-                  - `Authorization: Bearer {signupToken}` 헤더가 필요합니다. Access Token으로 대신 호출할 수 없습니다.
-                  - `Content-Type: multipart/form-data`를 사용합니다.
-                  - `request` 파트는 필수이며, 해당 파트의 Content-Type은 `application/json`입니다.
-                  - `file` 파트는 선택이며, 이미지 파일을 직접 전송합니다.
-                  - Path Parameter와 Query Parameter는 없습니다.
+                            ### 요청 방법
+                            - `POST /api/v1/users/me/profile`
+                            - `Authorization: Bearer {signupToken}` 헤더가 필요합니다. Access Token으로 대신 호출할 수 없습니다.
+                            - `Content-Type: multipart/form-data`를 사용합니다.
+                            - `request` 파트는 필수이며, 해당 파트의 Content-Type은 `application/json`입니다.
+                            - `file` 파트는 선택이며, 이미지 파일을 직접 전송합니다.
+                            - Path Parameter와 Query Parameter는 없습니다.
 
-                  ### request JSON 파트
-                  - `nickname` (string, 필수): 완성형 한글·영문·숫자 2~12자의 닉네임입니다.
-                  - `agreements` (object, 필수): 가입 동의 및 확인 세 항목입니다.
-                  - `agreements.age14OrOlder` (boolean, 필수): 만 14세 이상 자기 확인입니다.
-                  - `agreements.termsAgreed` (boolean, 필수): 서비스 이용약관 동의입니다.
-                  - `agreements.privacyAgreed` (boolean, 필수): 개인정보 수집·이용 동의입니다.
-                  - 세 항목은 모두 `true`여야 회원가입을 완료할 수 있습니다.
-                  - 클라이언트는 `agreementVersions`, 문서 ID 또는 문서 버전 번호를 전달하지 않습니다.
+                            ### request JSON 파트
+                            - `nickname` (string, 필수): 완성형 한글·영문·숫자 2~12자의 닉네임입니다.
+                            - `agreements` (object, 필수): 가입 동의 및 확인 세 항목입니다.
+                            - `agreements.age14OrOlder` (boolean, 필수): 만 14세 이상 자기 확인입니다.
+                            - `agreements.termsAgreed` (boolean, 필수): 서비스 이용약관 동의입니다.
+                            - `agreements.privacyAgreed` (boolean, 필수): 개인정보 수집·이용 동의입니다.
+                            - 세 항목은 모두 `true`여야 회원가입을 완료할 수 있습니다.
+                            - 클라이언트는 `agreementVersions`, 문서 ID 또는 문서 버전 번호를 전달하지 않습니다.
 
-                  ### request JSON 예시
-                  ```json
-                  {
-                    "nickname": "집중토모",
-                    "agreements": {
-                      "age14OrOlder": true,
-                      "termsAgreed": true,
-                      "privacyAgreed": true
-                    }
-                  }
-                  ```
-                  위 JSON은 HTTP 전체 본문이 아니라 multipart의 `request` 파트 내용입니다.
-                  프론트에서는 `request`를 `application/json` Blob 파트로 보내야 합니다.
+                            ### request JSON 예시
+                            ```json
+                            {
+                              "nickname": "집중토모",
+                              "agreements": {
+                                "age14OrOlder": true,
+                                "termsAgreed": true,
+                                "privacyAgreed": true
+                              }
+                            }
+                            ```
+                            위 JSON은 HTTP 전체 본문이 아니라 multipart의 `request` 파트 내용입니다.
+                            프론트에서는 `request`를 `application/json` Blob 파트로 보내야 합니다.
 
-                  ### file 이미지 파트와 검증 조건
-                  - `file`이 없으면 Cloudinary에 등록된 서비스 기본 프로필 이미지 URL을 적용합니다.
-                  - 전송된 파일은 JPG/JPEG·PNG·WebP의 정적 이미지만 허용합니다.
-                  - 파일 크기는 5 MiB 이하, 가로·세로는 각각 4,096픽셀 이하입니다.
-                  - 최대 픽셀 수와 실제 파일 시그니처·디코딩 결과도 검사합니다.
-                  - 파일 확장자와 실제 내용이 일치해야 하며 손상·빈 파일 및 애니메이션 이미지는 허용하지 않습니다.
-                  - 이미지 검증 오류는 400/413/415, Cloudinary 업로드 실패는 500으로 구분합니다.
-                  - 이미지 URL이나 Cloudinary public ID를 프론트에서 직접 입력받지 않습니다.
-                  - file 파트를 2개 이상 전달하면 400 INVALID_IMAGE_FILE을 반환합니다.
-                  - MIME 타입이 없거나 application/octet-stream이면 실제 파일 내용으로 형식을 검증합니다.
-                  - 구체적인 MIME 타입이 전달된 경우 파일의 실제 형식과 일치해야 합니다.
+                            ### file 이미지 파트와 검증 조건
+                            - `file`이 없으면 Cloudinary에 등록된 서비스 기본 프로필 이미지 URL을 적용합니다.
+                            - 전송된 파일은 JPG/JPEG·PNG·WebP의 정적 이미지만 허용합니다.
+                            - 파일 크기는 5 MiB 이하, 가로·세로는 각각 4,096픽셀 이하입니다.
+                            - 최대 픽셀 수와 실제 파일 시그니처·디코딩 결과도 검사합니다.
+                            - 파일 확장자와 실제 내용이 일치해야 하며 손상·빈 파일 및 애니메이션 이미지는 허용하지 않습니다.
+                            - 이미지 검증 오류는 400/413/415, Cloudinary 업로드 실패는 500으로 구분합니다.
+                            - 이미지 URL이나 Cloudinary public ID를 프론트에서 직접 입력받지 않습니다.
+                            - file 파트를 2개 이상 전달하면 400 INVALID_IMAGE_FILE을 반환합니다.
+                            - MIME 타입이 없거나 application/octet-stream이면 실제 파일 내용으로 형식을 검증합니다.
+                            - 구체적인 MIME 타입이 전달된 경우 파일의 실제 형식과 일치해야 합니다.
 
-                  ### 가입 처리 및 데이터 저장
-                  - Signup Token의 서명·만료·전용 타입을 검증하고 회원이 `PENDING` 상태인지 확인합니다.
-                  - 닉네임은 서비스 정책 1.0.2 §13의 형식·금칙어·중복 조건을 적용합니다.
-                  - 서버가 `AGE_14_OR_OLDER`, `TERMS_AGREED`, `PRIVACY_AGREED` 각각의 현재 승인 문서 버전을 조회합니다.
-                  - 약관 시행일은 가입 가능 여부 검증에 사용하지 않습니다.
-                  - 프로필과 동의·확인 이력 세 건을 저장하고, 모든 DB 처리가 성공한 경우에만 `ACTIVE`로 전환합니다.
-                  - 이미 가입 완료된 계정의 중복 요청은 새 프로필·동의 이력을 만들지 않습니다.
-                  - 가입 완료 DB 커밋 후 기존 세션 발급 기능으로 자동 로그인을 처리합니다.
+                            ### 가입 처리 및 데이터 저장
+                            - Signup Token의 서명·만료·전용 타입을 검증하고 회원이 `PENDING` 상태인지 확인합니다.
+                            - 닉네임은 서비스 정책 1.0.2 §13의 형식·금칙어·중복 조건을 적용합니다.
+                            - 서버가 `AGE_14_OR_OLDER`, `TERMS_AGREED`, `PRIVACY_AGREED` 각각의 현재 승인 문서 버전을 조회합니다.
+                            - 약관 시행일은 가입 가능 여부 검증에 사용하지 않습니다.
+                            - 프로필과 동의·확인 이력 세 건을 저장하고, 모든 DB 처리가 성공한 경우에만 `ACTIVE`로 전환합니다.
+                            - 이미 가입 완료된 계정의 중복 요청은 새 프로필·동의 이력을 만들지 않습니다.
+                            - 가입 완료 DB 커밋 후 기존 세션 발급 기능으로 자동 로그인을 처리합니다.
 
-                  ### 외부 이미지와 실패 처리
-                  - Cloudinary 업로드는 회원 DB 트랜잭션 밖에서 수행합니다.
-                  - 이미지 URL과 public ID는 업로드 성공 시 회원 정보에 저장합니다.
-                  - 업로드 후 가입 DB 저장에 실패하면 신규 이미지를 보상 삭제하고, 삭제 실패 파일은 미연결 파일 정리 대상입니다.
-                  - DB 커밋 후 로그인 토큰 발급에 실패해도 이미 완료된 가입 상태는 유지됩니다.
-                  - 이 경우 사용자는 기존 Google·Kakao 소셜 로그인으로 다시 인증할 수 있습니다.
-                  - 서비스 기본 이미지 파일은 삭제하지 않습니다.
+                            ### 외부 이미지와 실패 처리
+                            - Cloudinary 업로드는 회원 DB 트랜잭션 밖에서 수행합니다.
+                            - 이미지 URL과 public ID는 업로드 성공 시 회원 정보에 저장합니다.
+                            - 업로드 후 가입 DB 저장에 실패하면 신규 이미지를 보상 삭제하고, 삭제 실패 파일은 미연결 파일 정리 대상입니다.
+                            - DB 커밋 후 로그인 토큰 발급에 실패해도 이미 완료된 가입 상태는 유지됩니다.
+                            - 이 경우 사용자는 기존 Google·Kakao 소셜 로그인으로 다시 인증할 수 있습니다.
+                            - 서비스 기본 이미지 파일은 삭제하지 않습니다.
 
-                  ### 성공 응답 필드
-                  - `data.accessToken`: API 요청에 사용할 Access Token입니다.
-                  - `data.refreshToken`: 향후 토큰 재발급에 사용할 Refresh Token입니다.
-                  - `data.accessTokenExpiresIn`: Access Token 만료기간(초), 기본 3600입니다.
-                  - `data.refreshTokenExpiresIn`: Refresh Token 만료기간(초), 기본 604800입니다.
-                  - `data.user.role`: 현재 `USER`입니다.
-                  - `data.user.nickname`: 가입 완료 닉네임입니다.
-                  - `data.user.profileImageUrl`: 기본 이미지 또는 업로드된 이미지의 URL입니다.
-                  - `meta.requestId`, `meta.timestamp`: 공통 요청 추적 ID와 응답 생성 시각입니다.
+                            ### 성공 응답 필드
+                            - `data.accessToken`: API 요청에 사용할 Access Token입니다.
+                            - `data.refreshToken`: 향후 토큰 재발급에 사용할 Refresh Token입니다.
+                            - `data.accessTokenExpiresIn`: Access Token 만료기간(초), 기본 3600입니다.
+                            - `data.refreshTokenExpiresIn`: Refresh Token 만료기간(초), 기본 604800입니다.
+                            - `data.user.role`: 현재 `USER`입니다.
+                            - `data.user.nickname`: 가입 완료 닉네임입니다.
+                            - `data.user.profileImageUrl`: 기본 이미지 또는 업로드된 이미지의 URL입니다.
+                            - `meta.requestId`, `meta.timestamp`: 공통 요청 추적 ID와 응답 생성 시각입니다.
 
-                  ### 프론트 연동 시 주의사항
-                  - 프론트는 가입 완료 응답의 Access/Refresh Token 쌍을 저장하고 이후 API에 사용합니다.
-                  - 동일 Signup Token으로 가입 완료 요청을 다시 보내지 않습니다.
-                  - 사용자가 이미지 업로드를 생략해도 `request` JSON 파트는 반드시 전송해야 합니다.
-                  - 토큰 원문이나 이미지 파일 내용을 로그에 기록하지 않습니다.
+                            ### 프론트 연동 시 주의사항
+                            - 프론트는 가입 완료 응답의 Access/Refresh Token 쌍을 저장하고 이후 API에 사용합니다.
+                            - 동일 Signup Token으로 가입 완료 요청을 다시 보내지 않습니다.
+                            - 사용자가 이미지 업로드를 생략해도 `request` JSON 파트는 반드시 전송해야 합니다.
+                            - 토큰 원문이나 이미지 파일 내용을 로그에 기록하지 않습니다.
 
-                  ### 오류 응답
-                  - `400 INVALID_REQUEST`: 가입 필수 JSON 파트·동의 세 값 누락 또는 올바르지 않은 요청
-                  - `400 INVALID_NICKNAME`: 닉네임 형식·금칙어 정책 위반
-                  - `400 INVALID_IMAGE_FILE`: 비어 있거나 손상된 이미지, 이미지 검증 조건 위반
-                  - `401 INVALID_SIGNUP_TOKEN`: 가입 토큰 검증 실패 또는 가입 완료/무효 계정
-                  - `403 PROFILE_CREATE_FORBIDDEN`: 가입 대상 프로필 변경 권한 없음 (명세상 정의)
-                  - `409 CONCURRENT_REQUEST_CONFLICT`: 가입 완료 중 동시 요청 충돌
-                  - `413 IMAGE_FILE_TOO_LARGE`: 업로드 허용 용량 초과
-                  - `415 UNSUPPORTED_IMAGE_FORMAT`: 허용하지 않는 확장자·이미지 포맷·애니메이션
-                  - `500 IMAGE_UPLOAD_FAILED`: Cloudinary 업로드 오류
-                  - `500 INTERNAL_SERVER_ERROR`: 기타 서버 내부 오류
-                    """,
+                            ### 오류 응답
+                            - `400 INVALID_REQUEST`: 가입 필수 JSON 파트·동의 세 값 누락 또는 올바르지 않은 요청
+                            - `400 INVALID_NICKNAME`: 닉네임 형식·금칙어 정책 위반
+                            - `400 INVALID_IMAGE_FILE`: 비어 있거나 손상된 이미지, 이미지 검증 조건 위반
+                            - `401 INVALID_SIGNUP_TOKEN`: 가입 토큰 검증 실패 또는 가입 완료/무효 계정
+                            - `403 PROFILE_CREATE_FORBIDDEN`: 가입 대상 프로필 변경 권한 없음 (명세상 정의)
+                            - `409 CONCURRENT_REQUEST_CONFLICT`: 가입 완료 중 동시 요청 충돌
+                            - `413 IMAGE_FILE_TOO_LARGE`: 업로드 허용 용량 초과
+                            - `415 UNSUPPORTED_IMAGE_FORMAT`: 허용하지 않는 확장자·이미지 포맷·애니메이션
+                            - `500 IMAGE_UPLOAD_FAILED`: Cloudinary 업로드 오류
+                            - `500 INTERNAL_SERVER_ERROR`: 기타 서버 내부 오류
+                              """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
     @ApiResponse(
@@ -143,25 +143,25 @@ public interface UserApiDocs {
                       name = "가입 완료",
                       value =
                           """
-                                                    {
-                                                      "success": true,
-                                                      "data": {
-                                                        "accessToken": "eyJhbGciOiJIUzI1NiJ9.example",
-                                                        "refreshToken": "123.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-                                                        "accessTokenExpiresIn": 3600,
-                                                        "refreshTokenExpiresIn": 604800,
-                                                        "user": {
-                                                          "role": "USER",
-                                                          "nickname": "집중토모",
-                                                          "profileImageUrl": "https://res.cloudinary.com/example/image/upload/tomo/default-profile.png"
-                                                        }
-                                                      },
-                                                      "meta": {
-                                                        "requestId": "example-request-id",
-                                                        "timestamp": "2026-11-29T00:00:00Z"
-                                                      }
-                                                    }
-                                                    """)
+                                                                              {
+                                                                                "success": true,
+                                                                                "data": {
+                                                                                  "accessToken": "eyJhbGciOiJIUzI1NiJ9.example",
+                                                                                  "refreshToken": "123.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                                                                                  "accessTokenExpiresIn": 3600,
+                                                                                  "refreshTokenExpiresIn": 604800,
+                                                                                  "user": {
+                                                                                    "role": "USER",
+                                                                                    "nickname": "집중토모",
+                                                                                    "profileImageUrl": "https://res.cloudinary.com/example/image/upload/tomo/default-profile.png"
+                                                                                  }
+                                                                                },
+                                                                                "meta": {
+                                                                                  "requestId": "example-request-id",
+                                                                                  "timestamp": "2026-11-29T00:00:00Z"
+                                                                                }
+                                                                              }
+                                                                              """)
                 })),
     @ApiResponse(
         responseCode = "400",
@@ -175,50 +175,50 @@ public interface UserApiDocs {
                       name = "INVALID_REQUEST",
                       value =
                           """
-                                                    {
-                                                      "success": false,
-                                                      "error": {
-                                                        "code": "INVALID_REQUEST",
-                                                        "message": "요청 필드 또는 도메인 검증 조건이 올바르지 않습니다."
-                                                      },
-                                                      "meta": {
-                                                        "requestId": "example-request-id",
-                                                        "timestamp": "2026-11-29T00:00:00Z"
-                                                      }
-                                                    }
-                                                    """),
+                                                                              {
+                                                                                "success": false,
+                                                                                "error": {
+                                                                                  "code": "INVALID_REQUEST",
+                                                                                  "message": "요청 필드 또는 도메인 검증 조건이 올바르지 않습니다."
+                                                                                },
+                                                                                "meta": {
+                                                                                  "requestId": "example-request-id",
+                                                                                  "timestamp": "2026-11-29T00:00:00Z"
+                                                                                }
+                                                                              }
+                                                                              """),
                   @ExampleObject(
                       name = "INVALID_NICKNAME",
                       value =
                           """
-                                                    {
-                                                      "success": false,
-                                                      "error": {
-                                                        "code": "INVALID_NICKNAME",
-                                                        "message": "닉네임이 형식 또는 유효성 검증 조건을 충족하지 않습니다."
-                                                      },
-                                                      "meta": {
-                                                        "requestId": "example-request-id",
-                                                        "timestamp": "2026-11-29T00:00:00Z"
-                                                      }
-                                                    }
-                                                    """),
+                                                                              {
+                                                                                "success": false,
+                                                                                "error": {
+                                                                                  "code": "INVALID_NICKNAME",
+                                                                                  "message": "닉네임이 형식 또는 유효성 검증 조건을 충족하지 않습니다."
+                                                                                },
+                                                                                "meta": {
+                                                                                  "requestId": "example-request-id",
+                                                                                  "timestamp": "2026-11-29T00:00:00Z"
+                                                                                }
+                                                                              }
+                                                                              """),
                   @ExampleObject(
                       name = "INVALID_IMAGE_FILE",
                       value =
                           """
-                                                    {
-                                                      "success": false,
-                                                      "error": {
-                                                        "code": "INVALID_IMAGE_FILE",
-                                                        "message": "이미지 파일이 유효하지 않습니다."
-                                                      },
-                                                      "meta": {
-                                                        "requestId": "example-request-id",
-                                                        "timestamp": "2026-11-29T00:00:00Z"
-                                                      }
-                                                    }
-                                                    """)
+                                                                              {
+                                                                                "success": false,
+                                                                                "error": {
+                                                                                  "code": "INVALID_IMAGE_FILE",
+                                                                                  "message": "이미지 파일이 유효하지 않습니다."
+                                                                                },
+                                                                                "meta": {
+                                                                                  "requestId": "example-request-id",
+                                                                                  "timestamp": "2026-11-29T00:00:00Z"
+                                                                                }
+                                                                              }
+                                                                              """)
                 })),
     @ApiResponse(
         responseCode = "401",
@@ -232,18 +232,18 @@ public interface UserApiDocs {
                       name = "INVALID_SIGNUP_TOKEN",
                       value =
                           """
-                                                    {
-                                                      "success": false,
-                                                      "error": {
-                                                        "code": "INVALID_SIGNUP_TOKEN",
-                                                        "message": "signupToken이 없거나 형식이 올바르지 않거나 만료·폐기되었습니다."
-                                                      },
-                                                      "meta": {
-                                                        "requestId": "example-request-id",
-                                                        "timestamp": "2026-11-29T00:00:00Z"
-                                                      }
-                                                    }
-                                                    """)
+                                                                              {
+                                                                                "success": false,
+                                                                                "error": {
+                                                                                  "code": "INVALID_SIGNUP_TOKEN",
+                                                                                  "message": "signupToken이 없거나 형식이 올바르지 않거나 만료·폐기되었습니다."
+                                                                                },
+                                                                                "meta": {
+                                                                                  "requestId": "example-request-id",
+                                                                                  "timestamp": "2026-11-29T00:00:00Z"
+                                                                                }
+                                                                              }
+                                                                              """)
                 })),
     @ApiResponse(
         responseCode = "403",
@@ -257,18 +257,18 @@ public interface UserApiDocs {
                       name = "PROFILE_CREATE_FORBIDDEN",
                       value =
                           """
-                                                    {
-                                                      "success": false,
-                                                      "error": {
-                                                        "code": "PROFILE_CREATE_FORBIDDEN",
-                                                        "message": "본인의 계정이 아닌 다른 사용자의 프로필을 등록할 수 없습니다."
-                                                      },
-                                                      "meta": {
-                                                        "requestId": "example-request-id",
-                                                        "timestamp": "2026-11-29T00:00:00Z"
-                                                      }
-                                                    }
-                                                    """)
+                                                                              {
+                                                                                "success": false,
+                                                                                "error": {
+                                                                                  "code": "PROFILE_CREATE_FORBIDDEN",
+                                                                                  "message": "본인의 계정이 아닌 다른 사용자의 프로필을 등록할 수 없습니다."
+                                                                                },
+                                                                                "meta": {
+                                                                                  "requestId": "example-request-id",
+                                                                                  "timestamp": "2026-11-29T00:00:00Z"
+                                                                                }
+                                                                              }
+                                                                              """)
                 })),
     @ApiResponse(
         responseCode = "409",
@@ -282,18 +282,18 @@ public interface UserApiDocs {
                       name = "CONCURRENT_REQUEST_CONFLICT",
                       value =
                           """
-                                                    {
-                                                      "success": false,
-                                                      "error": {
-                                                        "code": "CONCURRENT_REQUEST_CONFLICT",
-                                                        "message": "동일한 리소스에 대한 요청이 동시에 처리되어 충돌이 발생했습니다."
-                                                      },
-                                                      "meta": {
-                                                        "requestId": "example-request-id",
-                                                        "timestamp": "2026-11-29T00:00:00Z"
-                                                      }
-                                                    }
-                                                    """)
+                                                                              {
+                                                                                "success": false,
+                                                                                "error": {
+                                                                                  "code": "CONCURRENT_REQUEST_CONFLICT",
+                                                                                  "message": "동일한 리소스에 대한 요청이 동시에 처리되어 충돌이 발생했습니다."
+                                                                                },
+                                                                                "meta": {
+                                                                                  "requestId": "example-request-id",
+                                                                                  "timestamp": "2026-11-29T00:00:00Z"
+                                                                                }
+                                                                              }
+                                                                              """)
                 })),
     @ApiResponse(
         responseCode = "413",
@@ -307,18 +307,18 @@ public interface UserApiDocs {
                       name = "IMAGE_FILE_TOO_LARGE",
                       value =
                           """
-                                                    {
-                                                      "success": false,
-                                                      "error": {
-                                                        "code": "IMAGE_FILE_TOO_LARGE",
-                                                        "message": "이미지 파일 크기가 허용 용량을 초과했습니다."
-                                                      },
-                                                      "meta": {
-                                                        "requestId": "example-request-id",
-                                                        "timestamp": "2026-11-29T00:00:00Z"
-                                                      }
-                                                    }
-                                                    """)
+                                                                              {
+                                                                                "success": false,
+                                                                                "error": {
+                                                                                  "code": "IMAGE_FILE_TOO_LARGE",
+                                                                                  "message": "이미지 파일 크기가 허용 용량을 초과했습니다."
+                                                                                },
+                                                                                "meta": {
+                                                                                  "requestId": "example-request-id",
+                                                                                  "timestamp": "2026-11-29T00:00:00Z"
+                                                                                }
+                                                                              }
+                                                                              """)
                 })),
     @ApiResponse(
         responseCode = "415",
@@ -332,18 +332,18 @@ public interface UserApiDocs {
                       name = "UNSUPPORTED_IMAGE_FORMAT",
                       value =
                           """
-                                                    {
-                                                      "success": false,
-                                                      "error": {
-                                                        "code": "UNSUPPORTED_IMAGE_FORMAT",
-                                                        "message": "지원하지 않는 이미지 형식입니다."
-                                                      },
-                                                      "meta": {
-                                                        "requestId": "example-request-id",
-                                                        "timestamp": "2026-11-29T00:00:00Z"
-                                                      }
-                                                    }
-                                                    """)
+                                                                              {
+                                                                                "success": false,
+                                                                                "error": {
+                                                                                  "code": "UNSUPPORTED_IMAGE_FORMAT",
+                                                                                  "message": "지원하지 않는 이미지 형식입니다."
+                                                                                },
+                                                                                "meta": {
+                                                                                  "requestId": "example-request-id",
+                                                                                  "timestamp": "2026-11-29T00:00:00Z"
+                                                                                }
+                                                                              }
+                                                                              """)
                 })),
     @ApiResponse(
         responseCode = "500",
@@ -357,34 +357,34 @@ public interface UserApiDocs {
                       name = "IMAGE_UPLOAD_FAILED",
                       value =
                           """
-                                                    {
-                                                      "success": false,
-                                                      "error": {
-                                                        "code": "IMAGE_UPLOAD_FAILED",
-                                                        "message": "이미지 저장 중 오류가 발생했습니다."
-                                                      },
-                                                      "meta": {
-                                                        "requestId": "example-request-id",
-                                                        "timestamp": "2026-11-29T00:00:00Z"
-                                                      }
-                                                    }
-                                                    """),
+                                                                              {
+                                                                                "success": false,
+                                                                                "error": {
+                                                                                  "code": "IMAGE_UPLOAD_FAILED",
+                                                                                  "message": "이미지 저장 중 오류가 발생했습니다."
+                                                                                },
+                                                                                "meta": {
+                                                                                  "requestId": "example-request-id",
+                                                                                  "timestamp": "2026-11-29T00:00:00Z"
+                                                                                }
+                                                                              }
+                                                                              """),
                   @ExampleObject(
                       name = "INTERNAL_SERVER_ERROR",
                       value =
                           """
-                                                    {
-                                                      "success": false,
-                                                      "error": {
-                                                        "code": "INTERNAL_SERVER_ERROR",
-                                                        "message": "서버 처리 중 오류가 발생했습니다."
-                                                      },
-                                                      "meta": {
-                                                        "requestId": "example-request-id",
-                                                        "timestamp": "2026-11-29T00:00:00Z"
-                                                      }
-                                                    }
-                                                    """)
+                                                                              {
+                                                                                "success": false,
+                                                                                "error": {
+                                                                                  "code": "INTERNAL_SERVER_ERROR",
+                                                                                  "message": "서버 처리 중 오류가 발생했습니다."
+                                                                                },
+                                                                                "meta": {
+                                                                                  "requestId": "example-request-id",
+                                                                                  "timestamp": "2026-11-29T00:00:00Z"
+                                                                                }
+                                                                              }
+                                                                              """)
                 }))
   })
   CommonResponse<AuthenticatedUserResponse> registerProfile(
@@ -404,43 +404,43 @@ public interface UserApiDocs {
       summary = "내 계정·프로필 조회",
       description =
           """
-                      Access Token으로 인증된 사용자의 계정 및 프로필 정보를 조회합니다.
+                                Access Token으로 인증된 사용자의 계정 및 프로필 정보를 조회합니다.
 
-                      ### 요청 방법
-                      - `GET /api/v1/users/me`
-                      - `Authorization: Bearer {accessToken}` 헤더가 필요합니다.
-                      - 사용자 ID는 인증된 Access Token에서 확인합니다.
-                      - Path, Query, Body 입력값은 없습니다.
-                      - 다른 사용자의 ID를 지정하여 조회하는 API가 아닙니다.
+                                ### 요청 방법
+                                - `GET /api/v1/users/me`
+                                - `Authorization: Bearer {accessToken}` 헤더가 필요합니다.
+                                - 사용자 ID는 인증된 Access Token에서 확인합니다.
+                                - Path, Query, Body 입력값은 없습니다.
+                                - 다른 사용자의 ID를 지정하여 조회하는 API가 아닙니다.
 
-                      ### 조회 조건
-                      - ACTIVE 상태의 회원만 프로필을 조회할 수 있습니다.
-                      - 사용자 정보와 연결된 소셜 계정 정보를 함께 조회합니다.
-                      - 사용자 또는 소셜 계정 연결 정보가 없으면 `404 RESOURCE_NOT_FOUND`를 반환합니다.
-                      - 인증 단계에서 ACTIVE 계정과 로그인 세션의 유효성을 확인하며, 실패하면 `401 INVALID_ACCESS_TOKEN`을 반환합니다.
-                      - 인증 이후 프로필 조회 단계에서 ACTIVE 상태가 아닌 것으로 확인되면 `403 PROFILE_VIEW_FORBIDDEN`을 반환합니다.
+                                ### 조회 조건
+                                - ACTIVE 상태의 회원만 프로필을 조회할 수 있습니다.
+                                - 사용자 정보와 연결된 소셜 계정 정보를 함께 조회합니다.
+                                - 사용자 또는 소셜 계정 연결 정보가 없으면 `404 RESOURCE_NOT_FOUND`를 반환합니다.
+                                - 인증 단계에서 ACTIVE 계정과 로그인 세션의 유효성을 확인하며, 실패하면 `401 INVALID_ACCESS_TOKEN`을 반환합니다.
+                                - 인증 이후 프로필 조회 단계에서 ACTIVE 상태가 아닌 것으로 확인되면 `403 PROFILE_VIEW_FORBIDDEN`을 반환합니다.
 
-                      ### 성공 응답 필드
-                      - `nickname`: 사용자 닉네임입니다.
-                      - `profileImageUrl`: DB에 저장된 프로필 이미지 URL입니다. 신규 가입 완료 시 이미지 파일을 등록하지 않았다면 서비스 기본 이미지 URL이 저장됩니다. 기존 데이터에 이미지 값이 없는 경우에는 null일 수 있습니다.
-                      - `email`: 소셜 계정에 저장된 이메일입니다.
-                      - `provider`: `GOOGLE` 또는 `KAKAO`입니다.
-                      - `profileImageUrl`과 `email`은 null일 수 있습니다.
-                      - 응답에는 사용자 ID와 로그인 토큰이 포함되지 않습니다.
+                                ### 성공 응답 필드
+                                - `nickname`: 사용자 닉네임입니다.
+                                - `profileImageUrl`: DB에 저장된 프로필 이미지 URL입니다. 신규 가입 완료 시 이미지 파일을 등록하지 않았다면 서비스 기본 이미지 URL이 저장됩니다. 기존 데이터에 이미지 값이 없는 경우에는 null일 수 있습니다.
+                                - `email`: 소셜 계정에 저장된 이메일입니다.
+                                - `provider`: `GOOGLE` 또는 `KAKAO`입니다.
+                                - `profileImageUrl`과 `email`은 null일 수 있습니다.
+                                - 응답에는 사용자 ID와 로그인 토큰이 포함되지 않습니다.
 
-                      ### 프론트 연동 시 주의사항
-                      - 프로필 이미지가 null인 경우를 처리해야 합니다.
-                      - 이메일이 null인 경우를 처리해야 합니다.
-                      - 현재 Google·Kakao 소셜 로그인에서는 이메일을 새로 저장하지 않습니다.
-                      - 소셜 로그인 성공 응답에서는 기본 프로필 이미지 URL을 적용할 수 있지만,
-                        이 조회 API는 DB에 저장된 이미지 값을 그대로 반환합니다.
+                                ### 프론트 연동 시 주의사항
+                                - 프로필 이미지가 null인 경우를 처리해야 합니다.
+                                - 이메일이 null인 경우를 처리해야 합니다.
+                                - 현재 Google·Kakao 소셜 로그인에서는 이메일을 새로 저장하지 않습니다.
+                                - 소셜 로그인 성공 응답에서는 기본 프로필 이미지 URL을 적용할 수 있지만,
+                                  이 조회 API는 DB에 저장된 이미지 값을 그대로 반환합니다.
 
-                      ### 오류 응답
-                      - `401 INVALID_ACCESS_TOKEN`: Access Token 인증 실패, 비활성 계정 또는 유효하지 않은 로그인 세션
-                      - `403 PROFILE_VIEW_FORBIDDEN`: 인증 이후 프로필 조회 단계에서 비활성 계정 확인
-                      - `404 RESOURCE_NOT_FOUND`: 사용자 또는 소셜 계정 연결 정보 없음
-                      - `500 INTERNAL_SERVER_ERROR`: 서버 내부 오류
-                      """,
+                                ### 오류 응답
+                                - `401 INVALID_ACCESS_TOKEN`: Access Token 인증 실패, 비활성 계정 또는 유효하지 않은 로그인 세션
+                                - `403 PROFILE_VIEW_FORBIDDEN`: 인증 이후 프로필 조회 단계에서 비활성 계정 확인
+                                - `404 RESOURCE_NOT_FOUND`: 사용자 또는 소셜 계정 연결 정보 없음
+                                - `500 INTERNAL_SERVER_ERROR`: 서버 내부 오류
+                                """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
     @ApiResponse(
@@ -454,20 +454,20 @@ public interface UserApiDocs {
                     @ExampleObject(
                         value =
                             """
-                                          {
-                                            "success": true,
-                                            "data": {
-                                              "nickname": "집중토모",
-                                              "profileImageUrl": null,
-                                              "email": "test@google.com",
-                                              "provider": "GOOGLE"
-                                            },
-                                            "meta": {
-                                              "requestId": "example-request-id",
-                                              "timestamp": "2026-11-19T00:00:00Z"
-                                            }
-                                          }
-                                          """))),
+                                                          {
+                                                            "success": true,
+                                                            "data": {
+                                                              "nickname": "집중토모",
+                                                              "profileImageUrl": null,
+                                                              "email": "test@google.com",
+                                                              "provider": "GOOGLE"
+                                                            },
+                                                            "meta": {
+                                                              "requestId": "example-request-id",
+                                                              "timestamp": "2026-11-19T00:00:00Z"
+                                                            }
+                                                          }
+                                                          """))),
     @ApiResponse(
         responseCode = "401",
         description = "Access Token 인증 실패",
@@ -479,18 +479,18 @@ public interface UserApiDocs {
                     @ExampleObject(
                         value =
                             """
-                                          {
-                                            "success": false,
-                                            "error": {
-                                              "code": "INVALID_ACCESS_TOKEN",
-                                              "message": "accessToken이 없거나 형식이 올바르지 않거나 만료·폐기되었습니다."
-                                            },
-                                            "meta": {
-                                              "requestId": "example-request-id",
-                                              "timestamp": "2026-11-19T00:00:00Z"
-                                            }
-                                          }
-                                          """))),
+                                                          {
+                                                            "success": false,
+                                                            "error": {
+                                                              "code": "INVALID_ACCESS_TOKEN",
+                                                              "message": "accessToken이 없거나 형식이 올바르지 않거나 만료·폐기되었습니다."
+                                                            },
+                                                            "meta": {
+                                                              "requestId": "example-request-id",
+                                                              "timestamp": "2026-11-19T00:00:00Z"
+                                                            }
+                                                          }
+                                                          """))),
     @ApiResponse(
         responseCode = "403",
         description = "프로필 조회 권한 없음",
@@ -502,18 +502,18 @@ public interface UserApiDocs {
                     @ExampleObject(
                         value =
                             """
-                                          {
-                                            "success": false,
-                                            "error": {
-                                              "code": "PROFILE_VIEW_FORBIDDEN",
-                                              "message": "해당 계정의 프로필을 조회할 권한이 없습니다."
-                                            },
-                                            "meta": {
-                                              "requestId": "example-request-id",
-                                              "timestamp": "2026-11-19T00:00:00Z"
-                                            }
-                                          }
-                                          """))),
+                                                          {
+                                                            "success": false,
+                                                            "error": {
+                                                              "code": "PROFILE_VIEW_FORBIDDEN",
+                                                              "message": "해당 계정의 프로필을 조회할 권한이 없습니다."
+                                                            },
+                                                            "meta": {
+                                                              "requestId": "example-request-id",
+                                                              "timestamp": "2026-11-19T00:00:00Z"
+                                                            }
+                                                          }
+                                                          """))),
     @ApiResponse(
         responseCode = "404",
         description = "사용자 또는 소셜 계정 정보 없음",
@@ -525,18 +525,18 @@ public interface UserApiDocs {
                     @ExampleObject(
                         value =
                             """
-                                          {
-                                            "success": false,
-                                            "error": {
-                                              "code": "RESOURCE_NOT_FOUND",
-                                              "message": "요청한 리소스를 찾을 수 없습니다."
-                                            },
-                                            "meta": {
-                                              "requestId": "example-request-id",
-                                              "timestamp": "2026-11-19T00:00:00Z"
-                                            }
-                                          }
-                                          """))),
+                                                          {
+                                                            "success": false,
+                                                            "error": {
+                                                              "code": "RESOURCE_NOT_FOUND",
+                                                              "message": "요청한 리소스를 찾을 수 없습니다."
+                                                            },
+                                                            "meta": {
+                                                              "requestId": "example-request-id",
+                                                              "timestamp": "2026-11-19T00:00:00Z"
+                                                            }
+                                                          }
+                                                          """))),
     @ApiResponse(
         responseCode = "500",
         description = "서버 내부 오류",
@@ -548,18 +548,18 @@ public interface UserApiDocs {
                     @ExampleObject(
                         value =
                             """
-                                          {
-                                            "success": false,
-                                            "error": {
-                                              "code": "INTERNAL_SERVER_ERROR",
-                                              "message": "서버 처리 중 오류가 발생했습니다."
-                                            },
-                                            "meta": {
-                                              "requestId": "example-request-id",
-                                              "timestamp": "2026-11-19T00:00:00Z"
-                                            }
-                                          }
-                                          """)))
+                                                          {
+                                                            "success": false,
+                                                            "error": {
+                                                              "code": "INTERNAL_SERVER_ERROR",
+                                                              "message": "서버 처리 중 오류가 발생했습니다."
+                                                            },
+                                                            "meta": {
+                                                              "requestId": "example-request-id",
+                                                              "timestamp": "2026-11-19T00:00:00Z"
+                                                            }
+                                                          }
+                                                          """)))
   })
   CommonResponse<UserProfileResponse> getMyProfile(
       @Parameter(hidden = true) String userId,
@@ -578,61 +578,104 @@ public interface UserApiDocs {
       summary = "프로필 수정",
       description =
           """
-          Access Token으로 본인 프로필의 닉네임과 이미지를 독립적으로 변경합니다.
+                    Access Token으로 본인 프로필의 닉네임과 이미지를 독립적으로 변경합니다.
 
-          ### 요청 방법
-          - `PATCH /api/v1/users/me/profile`, `Authorization: Bearer {accessToken}`.
-          - `multipart/form-data`로 `request`(application/json)와 `file`(binary)을 선택 전달합니다.
-          - `request`는 JSON Blob으로 전송합니다. 파일만 전송할 수 있습니다.
-          - `nickname` 누락 또는 null은 유지, `resetProfileImage` 누락·null·false도 기존 이미지 유지입니다.
-          - `{"nickname":"집중토모"}`: 닉네임만 수정.
-          - `{"resetProfileImage":true}`: 기본 이미지 복원.
-          - `{"nickname":"집중토모","resetProfileImage":true}`: 둘 다 변경.
-          - 실제 변경 요청이 없는 `{}`, null 닉네임만 전달, false만 전달은 400입니다.
-          - file과 resetProfileImage=true를 함께 전송하면 400입니다.
-          - 파일은 최대 1개이며 0바이트, 손상 파일, 애니메이션은 허용하지 않습니다.
+                    ### 요청 방법
+                    - `PATCH /api/v1/users/me/profile`
+                    - `Authorization: Bearer {accessToken}` 헤더가 필요합니다. Signup Token으로 대신 호출할 수 없습니다.
+                    - `Content-Type: multipart/form-data`를 사용합니다.
+                    - `request` 파트는 선택이며, 해당 파트의 Content-Type은 `application/json`입니다.
+                    - `file` 파트는 선택이며, 이미지 파일을 직접 전송합니다.
+                    - Path Parameter와 Query Parameter는 없습니다.
 
-          ### 정책과 처리
-          - 닉네임은 기존 2~12자·완성형 한글/영문/숫자·금칙어 및 NFC 정책을 적용합니다.
-          - 본인 닉네임은 중복에서 제외하고 완전히 동일한 값도 성공 처리합니다.
-          - 이미지: JPG/JPEG·PNG·WebP 정적 이미지, 5 MiB 이하, 가로·세로 각각 4096픽셀 이하.
-          - 기존 이미지 검증·업로드를 사용하고 DB 실패 시 신규 이미지 보상 삭제를 시도합니다.
-          - 사용자 행 잠금 아래 ACTIVE·닉네임 점유 상태를 재확인한 뒤 DB에 반영합니다.
-          - DB 커밋 후 기존 이미지 참조 여부를 확인하여 삭제하며 실패 시 기존 정기 정리 대상입니다.
-          - 기본 이미지는 삭제하지 않고 복원 시 public ID를 null로 변경합니다.
-          - 성공 응답에는 data가 없으며 success 및 meta만 포함합니다.
+                    ### request JSON 파트와 변경 조건
+                    - `nickname` (string, 선택): 변경할 닉네임입니다. 누락 또는 null이면 기존 값을 유지합니다.
+                    - `resetProfileImage` (boolean, 선택): true이면 기본 이미지로 복원합니다.
+                    - `resetProfileImage`가 누락·null·false이고 `file`이 없으면 기존 이미지를 유지합니다.
+                    - 숫자 닉네임이나 문자열 Boolean 등의 암시적 타입 변환은 허용하지 않습니다.
+                    - `request`만 전송하거나 `file`만 전송할 수 있으며, 닉네임과 이미지도 함께 수정할 수 있습니다.
+                    - 프론트에서는 `request`를 `application/json` Blob 파트로 보내야 합니다.
+                    - 변경 요청이 없는 빈 요청, `{}`, null 닉네임만 전달, false만 전달은 400 INVALID_REQUEST입니다.
+                    - `file`과 `resetProfileImage=true`를 함께 전송하면 400 INVALID_REQUEST를 반환합니다.
 
-          ### 오류 응답
-          - 400 INVALID_REQUEST: 형식·닉네임 검증·빈 요청·이미지 작업 충돌.
-          - 400 INVALID_IMAGE_FILE: 빈 이미지·복수 파일·내용 검증 실패.
-          - 401 INVALID_ACCESS_TOKEN: 토큰 또는 세션 검증 실패.
-          - 403 PROFILE_UPDATE_FORBIDDEN: 수정 가능 상태가 아님.
-          - 409 RESOURCE_CONFLICT: 닉네임 중복 또는 동시 변경 충돌.
-          - 413 IMAGE_FILE_TOO_LARGE: 5 MiB 초과.
-          - 415 UNSUPPORTED_IMAGE_FORMAT: 지원하지 않는 포맷 또는 애니메이션.
-          - 500 IMAGE_UPLOAD_FAILED / INTERNAL_SERVER_ERROR: 외부 저장 또는 서버 처리 실패.
-          """,
+                    ### request JSON 예시
+                    닉네임만 변경하는 경우:
+                    ```json
+                    {"nickname": "집중토모"}
+                    ```
+                    기본 이미지만 복원하는 경우:
+                    ```json
+                    {"resetProfileImage": true}
+                    ```
+                    닉네임 변경과 기본 이미지 복원을 함께 요청하는 경우:
+                    ```json
+                    {"nickname": "집중토모", "resetProfileImage": true}
+                    ```
+                    위 JSON은 HTTP 전체 본문이 아니라 multipart의 `request` 파트 내용입니다.
+                    닉네임과 새 이미지를 함께 변경할 때는 닉네임 JSON 파트와 `file` 파트를 함께 전송합니다.
+
+                    ### file 이미지 파트와 검증 조건
+                    - JPG/JPEG·PNG·WebP 정적 이미지만 허용합니다.
+                    - 파일 크기는 5 MiB 이하, 가로·세로는 각각 4,096픽셀 이하입니다.
+                    - 최대 픽셀 수와 실제 파일 시그니처·디코딩 결과도 검사합니다.
+                    - 확장자와 실제 내용이 일치해야 하며 손상·빈 파일 및 애니메이션은 허용하지 않습니다.
+                    - MIME 타입이 없거나 application/octet-stream이면 실제 파일 내용으로 형식을 검증합니다.
+                    - 구체적인 MIME 타입이 전달된 경우 파일의 실제 형식과 일치해야 합니다.
+                    - file 파트를 2개 이상 전달하면 400 INVALID_IMAGE_FILE을 반환합니다.
+                    - 이미지 URL이나 Cloudinary public ID를 프론트에서 직접 입력받지 않습니다.
+
+                    ### 닉네임 변경 정책
+                    - 변경할 닉네임은 기존 2~12자·완성형 한글/영문/숫자·금칙어 및 NFC 정책을 적용합니다.
+                    - 앞뒤 공백을 자동 제거하거나 허용하지 않는 문자를 임의로 제거하지 않습니다.
+                    - 닉네임 중복 여부는 대소문자를 구분하지 않고 확인하며, 본인 계정은 중복 검사에서 제외합니다.
+                    - 현재 닉네임과 완전히 동일한 값을 전달하면 닉네임 변경 없이 성공 처리할 수 있습니다.
+                    - 닉네임이 전달되지 않으면 기존 닉네임을 유지합니다.
+
+                    ### 프로필 변경 및 실패 처리
+                    - 외부 이미지 업로드 전 회원 상태 및 닉네임 형식을 사전 확인합니다.
+                    - 이미지 검증·업로드는 기존 회원가입 이미지 처리 기능을 재사용하며 DB 트랜잭션 밖에서 수행합니다.
+                    - 이미지 검증 또는 업로드에 실패하면 DB 프로필을 변경하지 않습니다.
+                    - 사용자 행 잠금 아래 ACTIVE 상태와 닉네임 점유 여부를 다시 확인하고 요청된 항목만 DB에 반영합니다.
+                    - 업로드 후 DB 저장에 실패하면 기존 프로필을 유지하고 신규 업로드 이미지의 보상 삭제를 시도합니다.
+                    - DB 커밋 후 교체된 기존 이미지의 참조 여부를 확인하여 삭제하며 실패 시 기존 정기 정리 대상입니다.
+                    - 기본 이미지는 삭제하지 않고 복원 시 업로드 이미지 public ID를 null로 변경합니다.
+
+                    ### 성공 응답 및 프론트 연동
+                    - 성공 응답에는 `data`가 없으며 `success` 및 `meta`만 포함합니다.
+                    - 수정된 프로필 정보가 필요하면 `GET /api/v1/users/me`를 호출합니다.
+
+                    ### 오류 응답
+                    - 400 INVALID_REQUEST: 형식·닉네임 검증·빈 요청·이미지 작업 충돌.
+                    - 400 INVALID_IMAGE_FILE: 빈 이미지·복수 파일·내용 검증 실패.
+                    - 401 INVALID_ACCESS_TOKEN: 토큰 또는 세션 검증 실패.
+                    - 403 PROFILE_UPDATE_FORBIDDEN: 수정 가능 상태가 아님.
+                    - 409 RESOURCE_CONFLICT: 닉네임 중복 또는 동시 변경 충돌.
+                    - 413 IMAGE_FILE_TOO_LARGE: 5 MiB 초과.
+                    - 415 UNSUPPORTED_IMAGE_FORMAT: 지원하지 않는 포맷 또는 애니메이션.
+                    - 500 IMAGE_UPLOAD_FAILED / INTERNAL_SERVER_ERROR: 외부 저장 또는 서버 처리 실패.
+                    """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",
-        description = "성공",
+        description = "프로필 수정 성공",
         useReturnTypeSchema = true,
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 examples =
                     @ExampleObject(
+                        name = "프로필 수정 성공",
                         value =
                             """
-                      {
-                        "success": true,
-                        "meta": {
-                          "requestId": "example-request-id",
-                          "timestamp": "2026-12-04T00:00:00Z"
-                        }
-                      }
-                      """))),
+                                      {
+                                        "success": true,
+                                        "meta": {
+                                          "requestId": "example-request-id",
+                                          "timestamp": "2026-12-04T00:00:00Z"
+                                        }
+                                      }
+                                      """))),
     @ApiResponse(
         responseCode = "400",
         description = "요청 또는 이미지 검증 실패",
@@ -645,34 +688,34 @@ public interface UserApiDocs {
                       name = "INVALID_REQUEST",
                       value =
                           """
-                      {
-                        "success": false,
-                        "error": {
-                          "code": "INVALID_REQUEST",
-                          "message": "요청 필드 또는 도메인 검증 조건이 올바르지 않습니다."
-                        },
-                        "meta": {
-                          "requestId": "example-request-id",
-                          "timestamp": "2026-12-04T00:00:00Z"
-                        }
-                      }
-                      """),
+                                                {
+                                                  "success": false,
+                                                  "error": {
+                                                    "code": "INVALID_REQUEST",
+                                                    "message": "요청 필드 또는 도메인 검증 조건이 올바르지 않습니다."
+                                                  },
+                                                  "meta": {
+                                                    "requestId": "example-request-id",
+                                                    "timestamp": "2026-12-04T00:00:00Z"
+                                                  }
+                                                }
+                                                """),
                   @ExampleObject(
                       name = "INVALID_IMAGE_FILE",
                       value =
                           """
-                      {
-                        "success": false,
-                        "error": {
-                          "code": "INVALID_IMAGE_FILE",
-                          "message": "이미지 파일이 유효하지 않습니다."
-                        },
-                        "meta": {
-                          "requestId": "example-request-id",
-                          "timestamp": "2026-12-04T00:00:00Z"
-                        }
-                      }
-                      """)
+                                                {
+                                                  "success": false,
+                                                  "error": {
+                                                    "code": "INVALID_IMAGE_FILE",
+                                                    "message": "이미지 파일이 유효하지 않습니다."
+                                                  },
+                                                  "meta": {
+                                                    "requestId": "example-request-id",
+                                                    "timestamp": "2026-12-04T00:00:00Z"
+                                                  }
+                                                }
+                                                """)
                 })),
     @ApiResponse(
         responseCode = "401",
@@ -686,18 +729,18 @@ public interface UserApiDocs {
                       name = "INVALID_ACCESS_TOKEN",
                       value =
                           """
-                      {
-                        "success": false,
-                        "error": {
-                          "code": "INVALID_ACCESS_TOKEN",
-                          "message": "accessToken이 없거나 형식이 올바르지 않거나 만료·폐기되었습니다."
-                        },
-                        "meta": {
-                          "requestId": "example-request-id",
-                          "timestamp": "2026-12-04T00:00:00Z"
-                        }
-                      }
-                      """)
+                                                {
+                                                  "success": false,
+                                                  "error": {
+                                                    "code": "INVALID_ACCESS_TOKEN",
+                                                    "message": "accessToken이 없거나 형식이 올바르지 않거나 만료·폐기되었습니다."
+                                                  },
+                                                  "meta": {
+                                                    "requestId": "example-request-id",
+                                                    "timestamp": "2026-12-04T00:00:00Z"
+                                                  }
+                                                }
+                                                """)
                 })),
     @ApiResponse(
         responseCode = "403",
@@ -711,18 +754,18 @@ public interface UserApiDocs {
                       name = "PROFILE_UPDATE_FORBIDDEN",
                       value =
                           """
-                      {
-                        "success": false,
-                        "error": {
-                          "code": "PROFILE_UPDATE_FORBIDDEN",
-                          "message": "프로필을 수정할 권한이 없습니다."
-                        },
-                        "meta": {
-                          "requestId": "example-request-id",
-                          "timestamp": "2026-12-04T00:00:00Z"
-                        }
-                      }
-                      """)
+                                                {
+                                                  "success": false,
+                                                  "error": {
+                                                    "code": "PROFILE_UPDATE_FORBIDDEN",
+                                                    "message": "프로필을 수정할 권한이 없습니다."
+                                                  },
+                                                  "meta": {
+                                                    "requestId": "example-request-id",
+                                                    "timestamp": "2026-12-04T00:00:00Z"
+                                                  }
+                                                }
+                                                """)
                 })),
     @ApiResponse(
         responseCode = "409",
@@ -736,18 +779,18 @@ public interface UserApiDocs {
                       name = "RESOURCE_CONFLICT",
                       value =
                           """
-                      {
-                        "success": false,
-                        "error": {
-                          "code": "RESOURCE_CONFLICT",
-                          "message": "현재 리소스 상태와 요청이 충돌합니다."
-                        },
-                        "meta": {
-                          "requestId": "example-request-id",
-                          "timestamp": "2026-12-04T00:00:00Z"
-                        }
-                      }
-                      """)
+                                                {
+                                                  "success": false,
+                                                  "error": {
+                                                    "code": "RESOURCE_CONFLICT",
+                                                    "message": "현재 리소스 상태와 요청이 충돌합니다."
+                                                  },
+                                                  "meta": {
+                                                    "requestId": "example-request-id",
+                                                    "timestamp": "2026-12-04T00:00:00Z"
+                                                  }
+                                                }
+                                                """)
                 })),
     @ApiResponse(
         responseCode = "413",
@@ -761,18 +804,18 @@ public interface UserApiDocs {
                       name = "IMAGE_FILE_TOO_LARGE",
                       value =
                           """
-                      {
-                        "success": false,
-                        "error": {
-                          "code": "IMAGE_FILE_TOO_LARGE",
-                          "message": "이미지 파일 크기가 허용 용량을 초과했습니다."
-                        },
-                        "meta": {
-                          "requestId": "example-request-id",
-                          "timestamp": "2026-12-04T00:00:00Z"
-                        }
-                      }
-                      """)
+                                                {
+                                                  "success": false,
+                                                  "error": {
+                                                    "code": "IMAGE_FILE_TOO_LARGE",
+                                                    "message": "이미지 파일 크기가 허용 용량을 초과했습니다."
+                                                  },
+                                                  "meta": {
+                                                    "requestId": "example-request-id",
+                                                    "timestamp": "2026-12-04T00:00:00Z"
+                                                  }
+                                                }
+                                                """)
                 })),
     @ApiResponse(
         responseCode = "415",
@@ -786,18 +829,18 @@ public interface UserApiDocs {
                       name = "UNSUPPORTED_IMAGE_FORMAT",
                       value =
                           """
-                      {
-                        "success": false,
-                        "error": {
-                          "code": "UNSUPPORTED_IMAGE_FORMAT",
-                          "message": "지원하지 않는 이미지 형식입니다."
-                        },
-                        "meta": {
-                          "requestId": "example-request-id",
-                          "timestamp": "2026-12-04T00:00:00Z"
-                        }
-                      }
-                      """)
+                                                {
+                                                  "success": false,
+                                                  "error": {
+                                                    "code": "UNSUPPORTED_IMAGE_FORMAT",
+                                                    "message": "지원하지 않는 이미지 형식입니다."
+                                                  },
+                                                  "meta": {
+                                                    "requestId": "example-request-id",
+                                                    "timestamp": "2026-12-04T00:00:00Z"
+                                                  }
+                                                }
+                                                """)
                 })),
     @ApiResponse(
         responseCode = "500",
@@ -811,34 +854,34 @@ public interface UserApiDocs {
                       name = "IMAGE_UPLOAD_FAILED",
                       value =
                           """
-                      {
-                        "success": false,
-                        "error": {
-                          "code": "IMAGE_UPLOAD_FAILED",
-                          "message": "프로필 이미지 업로드에 실패했습니다."
-                        },
-                        "meta": {
-                          "requestId": "example-request-id",
-                          "timestamp": "2026-12-04T00:00:00Z"
-                        }
-                      }
-                      """),
+                                                {
+                                                  "success": false,
+                                                  "error": {
+                                                    "code": "IMAGE_UPLOAD_FAILED",
+                                                    "message": "이미지 저장 중 오류가 발생했습니다."
+                                                  },
+                                                  "meta": {
+                                                    "requestId": "example-request-id",
+                                                    "timestamp": "2026-12-04T00:00:00Z"
+                                                  }
+                                                }
+                                                """),
                   @ExampleObject(
                       name = "INTERNAL_SERVER_ERROR",
                       value =
                           """
-                      {
-                        "success": false,
-                        "error": {
-                          "code": "INTERNAL_SERVER_ERROR",
-                          "message": "서버 처리 중 오류가 발생했습니다."
-                        },
-                        "meta": {
-                          "requestId": "example-request-id",
-                          "timestamp": "2026-12-04T00:00:00Z"
-                        }
-                      }
-                      """)
+                                                {
+                                                  "success": false,
+                                                  "error": {
+                                                    "code": "INTERNAL_SERVER_ERROR",
+                                                    "message": "서버 처리 중 오류가 발생했습니다."
+                                                  },
+                                                  "meta": {
+                                                    "requestId": "example-request-id",
+                                                    "timestamp": "2026-12-04T00:00:00Z"
+                                                  }
+                                                }
+                                                """)
                 }))
   })
   CommonResponse<Void> updateProfile(
@@ -860,62 +903,69 @@ public interface UserApiDocs {
       summary = "회원 탈퇴",
       description =
           """
-          Google·Kakao 모두 탈퇴 전 소셜 OAuth 인증으로 기존 계정과 동일한지 확인합니다.
+                    Google·Kakao 모두 탈퇴 전 소셜 OAuth 인증으로 기존 계정과 동일한지 확인합니다.
 
-          ### 프론트 연동
-          - `POST /api/v1/users/me/withdrawal`, `Authorization: Bearer {accessToken}`, `Content-Type: application/json`.
-          - 탈퇴 전 삭제 범위를 안내하고 명시적인 사용자 확인을 받습니다.
-          - Google은 탈퇴용 OAuth 요청에서 prompt=select_account와 기존 PKCE S256을 사용합니다.
-          - Kakao는 지원 환경에서 prompt=login을 사용합니다(카카오톡 인앱 브라우저는 미지원).
-          - state를 새로 생성하고 콜백에서 탈퇴 목적과 현재 TOMO 로그인 세션의 일치를 확인합니다.
-          - 인증 취소·state 불일치 시 탈퇴 API를 호출하지 않습니다.
-          - 기존 콜백을 재사용하되 일반 로그인 API를 호출하지 않고 새 인가 코드를 탈퇴 API에 전달합니다.
-          - Google: {"authorizationCode":"google-code","codeVerifier":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
-          - Kakao: {"authorizationCode":"kakao-code"}. codeVerifier는 보내지 않습니다.
-          - redirectUri 및 제공자는 서버 설정과 DB 연결 정보를 사용합니다.
-          - OAuth 계정 선택은 비밀번호 재입력 또는 사용자 화면 조작을 서버가 증명하는 강한 재인증은 아닙니다.
+                    ### 프론트 연동
+                    - `POST /api/v1/users/me/withdrawal`, `Authorization: Bearer {accessToken}`, `Content-Type: application/json`.
+                    - 탈퇴 전 삭제 범위를 안내하고 명시적인 사용자 확인을 받습니다.
+                    - Google은 탈퇴용 OAuth 요청에서 prompt=select_account와 기존 PKCE S256을 사용합니다.
+                    - Kakao는 지원 환경에서 prompt=login을 사용합니다(카카오톡 인앱 브라우저는 미지원).
+                    - state를 새로 생성하고 콜백에서 탈퇴 목적과 현재 TOMO 로그인 세션의 일치를 확인합니다.
+                    - 인증 취소·state 불일치 시 탈퇴 API를 호출하지 않습니다.
+                    - 기존 콜백을 재사용하되 일반 로그인 API를 호출하지 않고 새 인가 코드를 탈퇴 API에 전달합니다.
+                    - Google: {"authorizationCode":"google-code","codeVerifier":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+                    - Kakao: {"authorizationCode":"kakao-code"}. codeVerifier는 보내지 않습니다.
+                    - redirectUri 및 제공자는 서버 설정과 DB 연결 정보를 사용합니다.
+                    - OAuth 계정 선택은 비밀번호 재입력 또는 사용자 화면 조작을 서버가 증명하는 강한 재인증은 아닙니다.
 
-          ### 탈퇴 및 실패 처리
-          - 기존 Access Token 세션과 현재 회원 상태를 검증하고 같은 회원의 중복 탈퇴를 분산락으로 방지합니다.
-          - 새 OAuth 인가 코드를 교환하여 제공자 고유 ID를 확인합니다. 다른 계정은 연결 해제하지 않습니다.
-          - Google Revoke 또는 Kakao Unlink 성공 후 DB 탈퇴를 진행합니다. 소셜 토큰은 저장하지 않습니다.
-          - MVP To-do·카테고리·집중 기록·회고·별도 적법 보관 근거 없는 동의 이력 및 소셜 연결을 삭제합니다.
-          - 사용자 행은 DELETE로 전환하고 닉네임·이미지 참조를 초기화합니다. 신규 가입에는 새 ID를 발급합니다.
-          - 모든 DB 로그인 세션을 삭제하고 커밋 후 기존 Redis 토큰 폐기를 수행합니다.
-          - 집중 세션 Redis 삭제는 기존 Outbox를 사용합니다. 이미지 정리 실패는 기존 정기 정리 대상으로 처리합니다.
-          - DB 필수 작업 실패 시 전체 롤백합니다. 외부 연결 해제 성공 이후 DB 장애는 자동 복구할 수 없습니다.
-          - 외부 실패나 응답 불확실 시 탈퇴 성공으로 처리하지 않으며 새 OAuth 인증으로 다시 시도할 수 있습니다.
-          - 200 success/meta 응답 후 프론트의 자체 Access·Refresh Token을 제거하고 로그인 화면으로 이동합니다.
+                    ### 탈퇴 및 실패 처리
+                    - 기존 Access Token 세션과 현재 회원 상태를 검증하고 같은 회원의 중복 탈퇴를 분산락으로 방지합니다.
+                    - 새 OAuth 인가 코드를 교환하여 제공자 고유 ID를 확인합니다. 다른 계정은 연결 해제하지 않습니다.
+                    - Google Revoke 또는 Kakao Unlink 성공 후 DB 탈퇴를 진행합니다. 소셜 토큰은 저장하지 않습니다.
+                    - 현재 구현된 MVP 범위의 To-do(소프트 삭제된 항목 포함), 공부 카테고리, 집중 세션·회차·시간 구간, 회고·방해요소, 약관 동의 이력 및 소셜 연결을 삭제합니다.
+                    - 약관 문서와 버전은 유지하며, 알림·알림 설정·친구·집중방 등 미구현 기능은 현재 탈퇴 처리 범위에 포함하지 않습니다.
+                    - 별도의 개인정보 보관 기능이나 탈퇴 회원 데이터 복구 기능은 현재 구현 범위에 포함하지 않습니다.
+                    - 회원 행을 DELETE 상태로 전환하고 닉네임·프로필 이미지 URL·public ID를 초기화합니다.
+                    - 기존 닉네임 점유는 해제되며 동일 소셜 계정으로 재가입하더라도 기존 계정은 복구하지 않습니다.
+                    - 재가입 시 신규 사용자 ID를 발급하고 가입 필수 동의 및 프로필 등록 절차를 다시 진행합니다.
+                    - 사용자 행 잠금 아래 기존 로그인 세션을 다시 검증하고 모든 DB 로그인 세션을 삭제합니다.
+                    - DB 커밋 후 기존 Redis Refresh Token 폐기를 수행합니다. Redis 폐기에 실패하더라도 DB 세션이 삭제되어 기존 인증 토큰은 사용할 수 없습니다.
+                    - 집중 세션 Redis 정리는 기존 Outbox를 사용합니다. 정리 실패 시 기존 재시도 정책을 적용하며 한도를 초과하면 FAILED 상태로 보존됩니다.
+                    - DB 커밋 후 기존 업로드 이미지의 참조 여부를 확인하여 정리하며, 실패 시 기존 정기 정리 대상이 됩니다. 기본 이미지는 삭제하지 않습니다.
+                    - DB 필수 작업 실패 시 전체 롤백합니다. 외부 연결 해제 성공 이후 DB 장애는 자동 복구할 수 없습니다.
+                    - 외부 연결 해제 실패나 응답 불확실 시 탈퇴 성공으로 처리하지 않습니다. 다시 시도할 때는 새 OAuth 인가 코드가 필요합니다.
+                    - 200 success/meta 응답 후 프론트의 자체 Access·Refresh Token을 제거하고 로그인 화면으로 이동합니다.
 
-          ### 오류 응답
-          - 400 INVALID_REQUEST: 인가 코드/PKCE 누락·형식 또는 필드 조합 오류.
-          - 401 INVALID_ACCESS_TOKEN: 기존 TOMO 인증 실패.
-          - 403 ACCOUNT_DELETION_FORBIDDEN: 소셜 인증 실패, 다른 소셜 계정 또는 탈퇴 권한 없음.
-          - 409 ACCOUNT_ALREADY_WITHDRAWN / CONCURRENT_REQUEST_CONFLICT: 탈퇴 상태 또는 중복 요청 충돌.
-          - 이미 탈퇴한 계정의 토큰은 인증 필터에서 먼저 401로 거부될 수 있습니다.
-          - 500 INTERNAL_SERVER_ERROR: 외부 연결 해제·DB 처리 등 서버 실패.
-          """,
+                    ### 오류 응답
+                    - 400 INVALID_REQUEST: 인가 코드/PKCE 누락·형식 또는 필드 조합 오류.
+                    - 401 INVALID_ACCESS_TOKEN: 기존 TOMO 인증 실패.
+                    - 403 ACCOUNT_DELETION_FORBIDDEN: 소셜 인증 실패, 다른 소셜 계정 또는 탈퇴 권한 없음.
+                    - 409 ACCOUNT_ALREADY_WITHDRAWN / CONCURRENT_REQUEST_CONFLICT: 탈퇴 상태 또는 중복 요청 충돌.
+                    - 이미 탈퇴한 계정의 토큰은 인증 필터에서 먼저 401로 거부될 수 있습니다.
+                    - 500 INTERNAL_SERVER_ERROR: 외부 연결 해제·DB 처리 등 서버 실패.
+                    """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",
-        description = "성공",
+        description = "회원 탈퇴 성공",
         useReturnTypeSchema = true,
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 examples =
                     @ExampleObject(
+                        name = "회원 탈퇴 성공",
                         value =
                             """
-                      {
-                        "success": true,
-                        "meta": {
-                          "requestId": "example-request-id",
-                          "timestamp": "2026-12-04T00:00:00Z"
-                        }
-                      }
-                      """))),
+                                      {
+                                        "success": true,
+                                        "meta": {
+                                          "requestId": "example-request-id",
+                                          "timestamp": "2026-12-04T00:00:00Z"
+                                        }
+                                      }
+                                      """))),
     @ApiResponse(
         responseCode = "400",
         description = "OAuth 요청값 오류",
@@ -928,18 +978,18 @@ public interface UserApiDocs {
                       name = "INVALID_REQUEST",
                       value =
                           """
-                      {
-                        "success": false,
-                        "error": {
-                          "code": "INVALID_REQUEST",
-                          "message": "요청 필드 또는 도메인 검증 조건이 올바르지 않습니다."
-                        },
-                        "meta": {
-                          "requestId": "example-request-id",
-                          "timestamp": "2026-12-04T00:00:00Z"
-                        }
-                      }
-                      """)
+                                                {
+                                                  "success": false,
+                                                  "error": {
+                                                    "code": "INVALID_REQUEST",
+                                                    "message": "요청 필드 또는 도메인 검증 조건이 올바르지 않습니다."
+                                                  },
+                                                  "meta": {
+                                                    "requestId": "example-request-id",
+                                                    "timestamp": "2026-12-04T00:00:00Z"
+                                                  }
+                                                }
+                                                """)
                 })),
     @ApiResponse(
         responseCode = "401",
@@ -953,18 +1003,18 @@ public interface UserApiDocs {
                       name = "INVALID_ACCESS_TOKEN",
                       value =
                           """
-                      {
-                        "success": false,
-                        "error": {
-                          "code": "INVALID_ACCESS_TOKEN",
-                          "message": "accessToken이 없거나 형식이 올바르지 않거나 만료·폐기되었습니다."
-                        },
-                        "meta": {
-                          "requestId": "example-request-id",
-                          "timestamp": "2026-12-04T00:00:00Z"
-                        }
-                      }
-                      """)
+                                                {
+                                                  "success": false,
+                                                  "error": {
+                                                    "code": "INVALID_ACCESS_TOKEN",
+                                                    "message": "accessToken이 없거나 형식이 올바르지 않거나 만료·폐기되었습니다."
+                                                  },
+                                                  "meta": {
+                                                    "requestId": "example-request-id",
+                                                    "timestamp": "2026-12-04T00:00:00Z"
+                                                  }
+                                                }
+                                                """)
                 })),
     @ApiResponse(
         responseCode = "403",
@@ -978,18 +1028,18 @@ public interface UserApiDocs {
                       name = "ACCOUNT_DELETION_FORBIDDEN",
                       value =
                           """
-                      {
-                        "success": false,
-                        "error": {
-                          "code": "ACCOUNT_DELETION_FORBIDDEN",
-                          "message": "다른 사용자의 계정을 탈퇴시킬 권한이 없습니다."
-                        },
-                        "meta": {
-                          "requestId": "example-request-id",
-                          "timestamp": "2026-12-04T00:00:00Z"
-                        }
-                      }
-                      """)
+                                                {
+                                                  "success": false,
+                                                  "error": {
+                                                    "code": "ACCOUNT_DELETION_FORBIDDEN",
+                                                    "message": "다른 사용자의 계정을 탈퇴시킬 권한이 없습니다."
+                                                  },
+                                                  "meta": {
+                                                    "requestId": "example-request-id",
+                                                    "timestamp": "2026-12-04T00:00:00Z"
+                                                  }
+                                                }
+                                                """)
                 })),
     @ApiResponse(
         responseCode = "409",
@@ -1003,34 +1053,34 @@ public interface UserApiDocs {
                       name = "ACCOUNT_ALREADY_WITHDRAWN",
                       value =
                           """
-                      {
-                        "success": false,
-                        "error": {
-                          "code": "ACCOUNT_ALREADY_WITHDRAWN",
-                          "message": "이미 탈퇴 처리된 회원입니다."
-                        },
-                        "meta": {
-                          "requestId": "example-request-id",
-                          "timestamp": "2026-12-04T00:00:00Z"
-                        }
-                      }
-                      """),
+                                                {
+                                                  "success": false,
+                                                  "error": {
+                                                    "code": "ACCOUNT_ALREADY_WITHDRAWN",
+                                                    "message": "이미 탈퇴 처리된 회원입니다."
+                                                  },
+                                                  "meta": {
+                                                    "requestId": "example-request-id",
+                                                    "timestamp": "2026-12-04T00:00:00Z"
+                                                  }
+                                                }
+                                                """),
                   @ExampleObject(
                       name = "CONCURRENT_REQUEST_CONFLICT",
                       value =
                           """
-                      {
-                        "success": false,
-                        "error": {
-                          "code": "CONCURRENT_REQUEST_CONFLICT",
-                          "message": "동일한 리소스에 대한 요청이 동시에 처리되어 충돌이 발생했습니다."
-                        },
-                        "meta": {
-                          "requestId": "example-request-id",
-                          "timestamp": "2026-12-04T00:00:00Z"
-                        }
-                      }
-                      """)
+                                                {
+                                                  "success": false,
+                                                  "error": {
+                                                    "code": "CONCURRENT_REQUEST_CONFLICT",
+                                                    "message": "동일한 리소스에 대한 요청이 동시에 처리되어 충돌이 발생했습니다."
+                                                  },
+                                                  "meta": {
+                                                    "requestId": "example-request-id",
+                                                    "timestamp": "2026-12-04T00:00:00Z"
+                                                  }
+                                                }
+                                                """)
                 })),
     @ApiResponse(
         responseCode = "500",
@@ -1044,18 +1094,18 @@ public interface UserApiDocs {
                       name = "INTERNAL_SERVER_ERROR",
                       value =
                           """
-                      {
-                        "success": false,
-                        "error": {
-                          "code": "INTERNAL_SERVER_ERROR",
-                          "message": "서버 처리 중 오류가 발생했습니다."
-                        },
-                        "meta": {
-                          "requestId": "example-request-id",
-                          "timestamp": "2026-12-04T00:00:00Z"
-                        }
-                      }
-                      """)
+                                                {
+                                                  "success": false,
+                                                  "error": {
+                                                    "code": "INTERNAL_SERVER_ERROR",
+                                                    "message": "서버 처리 중 오류가 발생했습니다."
+                                                  },
+                                                  "meta": {
+                                                    "requestId": "example-request-id",
+                                                    "timestamp": "2026-12-04T00:00:00Z"
+                                                  }
+                                                }
+                                                """)
                 }))
   })
   CommonResponse<Void> withdraw(

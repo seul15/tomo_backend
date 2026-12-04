@@ -122,7 +122,7 @@ public interface FocusSessionOutboxRepository extends JpaRepository<FocusSession
       @Param("now") LocalDateTime now);
 
   /**
-   * 탈퇴 회원의 데이터를 물리 삭제한다.
+   * 탈퇴 대상 집중 세션의 기존 Redis 동기화 이벤트를 상태와 관계없이 삭제한다.
    *
    * @param sessionIds 삭제 대상 집중 세션 ID 목록
    * @return 삭제된 행 수

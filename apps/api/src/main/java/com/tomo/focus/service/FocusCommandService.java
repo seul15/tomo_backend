@@ -27,7 +27,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 집중 세션 생성 업무를 수행한다. */
+/** 집중 세션 생성·To-do 연결 및 회원 탈퇴에 따른 집중 기록 삭제를 수행한다. */
 @Service
 public class FocusCommandService implements FocusWithdrawalService {
   private static final Logger LOG = LoggerFactory.getLogger(FocusCommandService.class);
@@ -193,14 +193,30 @@ public class FocusCommandService implements FocusWithdrawalService {
     }
   }
 
-  /** {@inheritDoc} */
+  /**
+   * 탈퇴 회원이 소유한 모든 집중 세션의 ID를 조회한다.
+   *
+   * <p>집중 세션에 연결된 회고를 먼저 삭제하기 위해 사용한다. 호출자는 회원 탈퇴 트랜잭션에서 사용자 행 잠금을 확보해야 한다.
+   *
+   * @param userId 탈퇴 사용자 ID
+   * @return 삭제 대상 집중 세션 ID 목록
+   */
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public List<String> findSessionIdsForWithdrawal(String userId) {
     return focusSessionRepository.findSessionIdsByUserId(userId);
   }
 
-  /** {@inheritDoc} */
+  /**
+   * 탈퇴 회원의 모든 집중 세션과 하위 학습 기록을 물리 삭제한다.
+   *
+   * <p>사용자 행 잠금과 회고 삭제가 선행된 회원 탈퇴 트랜잭션에서 수행한다. 삭제 대상 집중 세션을 배타 잠금으로 조회하고 기존 Outbox 이벤트를 Redis 삭제
+   * 이벤트로 교체한다.
+   *
+   * <p>외래 키 제약에 따라 시간 구간, 회차, 집중 세션 순으로 삭제한다. 삭제 대상 집중 세션이 없으면 추가 작업을 수행하지 않는다.
+   *
+   * @param userId 탈퇴 사용자 ID
+   */
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public void deleteAllByUserId(String userId) {
@@ -208,9 +224,12 @@ public class FocusCommandService implements FocusWithdrawalService {
     if (sessions.isEmpty()) {
       return;
     }
+
     List<String> sessionIds = sessions.stream().map(FocusSession::getId).toList();
     LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.MILLIS);
+
     outboxPublisher.replaceWithAccountDeletionEvents(sessions, now);
+
     focusIntervalRepository.deleteAllBySessionIds(sessionIds);
     focusRoundRepository.deleteAllBySessionIds(sessionIds);
     focusSessionRepository.deleteAllByUserId(userId);

@@ -191,7 +191,7 @@ public interface FocusSessionRepository extends JpaRepository<FocusSession, Stri
   List<FocusSession> findAllByUserIdForUpdate(@Param("userId") String userId);
 
   /**
-   * 탈퇴 회원의 데이터를 물리 삭제한다.
+   * 탈퇴 회원의 모든 집중 세션을 상태와 관계없이 물리 삭제한다.
    *
    * @param userId 탈퇴 사용자 ID
    * @return 삭제된 행 수

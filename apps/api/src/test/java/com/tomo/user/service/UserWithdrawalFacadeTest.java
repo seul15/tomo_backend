@@ -1,10 +1,11 @@
 package com.tomo.user.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -134,8 +135,10 @@ class UserWithdrawalFacadeTest {
         .verifyAndDisconnect(SocialProvider.KAKAO, "123", "code", null);
 
     // when
+    Throwable thrown = catchThrowable(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null));
+
     // then
-    assertThatThrownBy(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null))
+    assertThat(thrown)
         .isInstanceOfSatisfying(
             BusinessException.class,
             exception ->
@@ -149,6 +152,8 @@ class UserWithdrawalFacadeTest {
         categoryWithdrawalService,
         loginSessionFacade,
         socialAccountService);
+    verify(userCommandService, never()).completeWithdrawal(USER_ID);
+    verify(userCommandService, never()).deleteUnreferencedImage(any());
     verify(lock).unlock();
   }
 
@@ -166,12 +171,16 @@ class UserWithdrawalFacadeTest {
         .deleteAllByUserId(USER_ID);
 
     // when
+    Throwable thrown = catchThrowable(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null));
+
     // then
-    assertThatThrownBy(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null))
-        .isInstanceOf(IllegalStateException.class);
+    assertThat(thrown).isInstanceOf(IllegalStateException.class);
     verify(transactionManager).rollback(transactionStatus);
     verifyNoInteractions(
         todoWithdrawalService, categoryWithdrawalService, socialAccountService, loginSessionFacade);
+    verify(transactionManager, never()).commit(transactionStatus);
+    verify(userCommandService, never()).completeWithdrawal(USER_ID);
+    verify(userCommandService, never()).deleteUnreferencedImage(any());
     verify(lock).unlock();
   }
 
@@ -183,8 +192,10 @@ class UserWithdrawalFacadeTest {
     when(lock.tryLock(0, TimeUnit.SECONDS)).thenReturn(false);
 
     // when
+    Throwable thrown = catchThrowable(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null));
+
     // then
-    assertThatThrownBy(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null))
+    assertThat(thrown)
         .isInstanceOfSatisfying(
             BusinessException.class,
             exception ->

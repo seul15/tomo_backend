@@ -34,7 +34,7 @@ public interface FocusIntervalRepository extends JpaRepository<FocusInterval, Lo
       @Param("intervalId") Long intervalId, @Param("endedAt") LocalDateTime endedAt);
 
   /**
-   * 탈퇴 회원의 데이터를 물리 삭제한다.
+   * 탈퇴 대상 집중 세션에 속하는 모든 회차의 시간 구간을 물리 삭제한다.
    *
    * @param sessionIds 삭제 대상 집중 세션 ID 목록
    * @return 삭제된 행 수

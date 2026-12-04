@@ -74,7 +74,7 @@ public interface FocusRoundRepository extends JpaRepository<FocusRound, Long> {
       @Param("plannedFocusSeconds") int plannedFocusSeconds);
 
   /**
-   * 탈퇴 회원의 데이터를 물리 삭제한다.
+   * 탈퇴 대상 집중 세션의 모든 회차를 물리 삭제한다.
    *
    * @param sessionIds 삭제 대상 집중 세션 ID 목록
    * @return 삭제된 행 수

@@ -137,7 +137,7 @@ public class UserController implements UserApiDocs {
       @RequestPart(value = "request", required = false) UserProfileUpdateRequest profileRequest,
       @RequestPart(value = "file", required = false) MultipartFile file,
       HttpServletRequest request) {
-    String nickname = profileRequest == null ? null : profileRequest.nicknameValue();
+    String nickname = profileRequest == null ? null : profileRequest.nickname();
     boolean resetImage = profileRequest != null && profileRequest.shouldResetImage();
     userProfileFacade.updateProfile(userId, nickname, resetImage, toUploadFile(file, request));
     return CommonResponse.successWithoutData(request.getRequestId());

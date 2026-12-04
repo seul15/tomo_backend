@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
-/** Kakao 인가 코드로 소셜 사용자를 검증한다. */
+/** Kakao 인가 코드를 검증하고 회원 탈퇴 시 서비스 연결을 해제한다. */
 @Component
 public class KakaoSocialProviderClient implements SocialProviderClient {
   private static final String TOKEN_URL = "https://kauth.kakao.com/oauth/token";

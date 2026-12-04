@@ -20,15 +20,18 @@ import java.io.IOException;
 @JsonDeserialize(using = UserWithdrawalRequest.Deserializer.class)
 public record UserWithdrawalRequest(
     @Schema(
+            description = "탈퇴용 소셜 인증 완료 후 새로 발급된 일회용 Authorization Code",
+            example = "social-authorization-code",
             requiredMode = Schema.RequiredMode.REQUIRED,
-            accessMode = Schema.AccessMode.WRITE_ONLY,
-            description = "탈퇴 인증에서 새로 발급된 인가 코드")
+            accessMode = Schema.AccessMode.WRITE_ONLY)
         String authorizationCode,
     @Schema(
+            description = "Google PKCE(S256) 원본 검증값. Google은 필수이며 Kakao는 전달하지 않음",
+            example = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             minLength = 43,
             maxLength = 128,
-            accessMode = Schema.AccessMode.WRITE_ONLY,
-            description = "Google에서만 필수인 PKCE 검증값")
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+            accessMode = Schema.AccessMode.WRITE_ONLY)
         String codeVerifier) {
 
   /**
