@@ -153,6 +153,15 @@ public class NotificationFacade implements NotificationWithdrawalService {
         .isPresent();
   }
 
+  /**
+   * 회원 잠금 아래 확인한 최신 예약과 수신 설정을 기준으로 알림을 생성한다.
+   *
+   * <p>To-do 수신이 꺼져 있으면 저장하지 않고, 푸시 조건만 충족하지 않으면 DB 알림만 유지한다.
+   *
+   * @param current 최신 예약 스냅샷
+   * @param now UTC 생성 기준 시각
+   * @return 신규 알림의 푸시 작업. 미생성 또는 DB에만 저장한 경우 빈 Optional
+   */
   private Optional<PushRequest> createReminder(ReminderCandidate current, LocalDateTime now) {
     Settings settings = settingsService.getReminderSettings(current.userId(), current.reminderAt());
     if (!settings.notificationEnabled()) {
@@ -166,6 +175,13 @@ public class NotificationFacade implements NotificationWithdrawalService {
         .map(id -> new PushRequest(id, current, current.reminderAt().plusMinutes(GRACE_MINUTES)));
   }
 
+  /**
+   * 예약 후보가 현재도 유효한지 확인한다. 예약 시각이 같아도 활성화 시각이 바뀌면 이전 후보를 제외한다.
+   *
+   * @param candidate 이전 조회에서 얻은 예약 후보
+   * @param now UTC 재검증 기준 시각
+   * @return 현재 유효한 동일 예약. 취소·삭제·완료·변경·유예 초과 시 빈 Optional
+   */
   private Optional<ReminderCandidate> findCurrentReminder(
       ReminderCandidate candidate, LocalDateTime now) {
     return todoReminderQueryService
@@ -175,12 +191,25 @@ public class NotificationFacade implements NotificationWithdrawalService {
         .filter(current -> current.activatedAt().equals(candidate.activatedAt()));
   }
 
+  /**
+   * 브라우저 푸시 허용 여부와 유예 시간, 집중 상태를 확인한다. DB 알림 생성 조건과는 별도로 판단한다.
+   *
+   * @param candidate 유효한 예약 후보
+   * @param settings 예약 시각 기준 수신 설정
+   * @param now UTC 판단 기준 시각
+   * @return 즉시 푸시를 시도할 수 있으면 true
+   */
   private boolean canPush(ReminderCandidate candidate, Settings settings, LocalDateTime now) {
     return settings.pushEnabled()
         && candidate.reminderAt().plusMinutes(GRACE_MINUTES).isAfter(now)
         && !focusNotificationQueryService.suppressTodoNotification(candidate.userId(), now);
   }
 
+  /**
+   * DB의 마이크로초 정밀도와 일치하도록 현재 시각을 절삭한다.
+   *
+   * @return 마이크로초 단위의 UTC 기준 시각
+   */
   private LocalDateTime now() {
     return LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
   }

@@ -168,6 +168,16 @@ public class UserWithdrawalFacade {
     }
   }
 
+  /**
+   * 탈퇴 트랜잭션에서 세션을 무효화하고 FK 제약에 맞춰 회원 관련 데이터를 삭제한다.
+   *
+   * <p>To-do를 참조하는 알림과 집중 관련 데이터를 먼저 삭제한 뒤 To-do를 삭제한다.
+   *
+   * @param userId 탈퇴 회원 ID
+   * @param sessionId 현재 로그인 세션 ID
+   * @param identity 본인 확인에 사용한 소셜 인증 정보
+   * @return 커밋 이후 후속 처리에 필요한 탈퇴 전 식별자와 삭제 세션 정보
+   */
   private WithdrawalResult withdrawInTransaction(
       String userId, long sessionId, UserCommandService.WithdrawalIdentity identity) {
     String previousPublicId = userCommandService.prepareWithdrawal(userId, identity);

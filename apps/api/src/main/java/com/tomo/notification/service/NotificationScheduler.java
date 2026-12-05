@@ -77,6 +77,11 @@ public class NotificationScheduler {
     }
   }
 
+  /**
+   * 기생성 예약을 제외하고 신규 알림을 처리한다. 한 후보의 실패가 다음 후보 처리에 전파되지 않도록 격리한다.
+   *
+   * @param candidate 처리할 예약 후보
+   */
   private void processCandidate(ReminderCandidate candidate) {
     try {
       // 이 사전 조회의 트랜잭션은 종료된 뒤 회원 행을 잠근다. 최종 중복 검증은 생성 흐름에서 유지한다.
@@ -106,6 +111,11 @@ public class NotificationScheduler {
     }
   }
 
+  /**
+   * 만료 알림을 한 배치 삭제한다. 배치가 가득 찼거나 실패한 경우 다음 정리 시도를 유지한다.
+   *
+   * @return 이번 배치의 삭제 호출이 정상적으로 끝났으면 true
+   */
   private boolean cleanExpiredBatch() {
     try {
       cleanupPending = notificationService.deleteExpiredBatch(BATCH_SIZE) == BATCH_SIZE;
@@ -116,6 +126,13 @@ public class NotificationScheduler {
     }
   }
 
+  /**
+   * 만료 세션의 푸시 등록을 한 배치 해제한다. 로그인 세션 자체는 삭제하지 않는다.
+   *
+   * <p>배치가 가득 찼거나 실패한 경우 다음 정리 시도를 유지한다.
+   *
+   * @return 이번 배치의 해제 호출이 정상적으로 끝났으면 true
+   */
   private boolean cleanExpiredRegistrationBatch() {
     try {
       registrationCleanupPending =

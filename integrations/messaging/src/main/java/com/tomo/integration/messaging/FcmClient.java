@@ -101,6 +101,12 @@ public final class FcmClient implements AutoCloseable {
     }
   }
 
+  /**
+   * 배치 전체가 실패했거나 결과를 확정할 수 없을 때 입력 대상 수만큼 실패 결과를 반환한다.
+   *
+   * @param count 발송 대상 수
+   * @return 입력 대상 수와 동일한 불변 실패 결과 목록
+   */
   private static List<Outcome> failed(int count) {
     return Collections.nCopies(count, Outcome.FAILED);
   }

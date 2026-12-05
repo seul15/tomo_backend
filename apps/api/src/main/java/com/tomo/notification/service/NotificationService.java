@@ -209,6 +209,11 @@ public class NotificationService {
     return repository.deleteExpiredBatch(now(), limit);
   }
 
+  /**
+   * DB의 마이크로초 정밀도와 일치하도록 현재 시각을 절삭한다.
+   *
+   * @return 마이크로초 단위의 UTC 기준 시각
+   */
   private LocalDateTime now() {
     return LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
   }

@@ -149,6 +149,12 @@ public class NotificationPushService {
     return registrationAccessService.clearExpiredRegistrations(limit);
   }
 
+  /**
+   * 대기 및 배치 처리 시간을 반영하여 남은 푸시 TTL을 계산한다. 예약 유예 시간을 초과하지 않도록 제한한다.
+   *
+   * @param request 원래 예약 시각을 기준으로 유효기간이 정해진 푸시 작업
+   * @return 남은 유효 시간(초). 0 이하이면 발송하지 않음
+   */
   private long remainingSeconds(PushRequest request) {
     return Math.min(
         Duration.ofMinutes(NotificationFacade.GRACE_MINUTES).toSeconds(),

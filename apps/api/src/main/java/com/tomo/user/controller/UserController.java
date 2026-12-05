@@ -271,7 +271,16 @@ public class UserController implements UserApiDocs {
     return CommonResponse.success(new PushRegistrationResponse(version), request.getRequestId());
   }
 
-  // Access JWT에 포함된 세션 정보를 프로필·등록·탈퇴에서 공통 사용한다.
+  /**
+   * 프로필·푸시 등록·탈퇴에 사용할 Access JWT의 세션 정보를 확인한다.
+   *
+   * <p>인증된 사용자와 JWT의 사용자 ID가 일치해야 한다.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param authentication Spring Security 인증 정보
+   * @return 검증된 Access Token 클레임
+   * @throws BusinessException 인증 정보가 없거나 사용자 ID가 일치하지 않는 경우
+   */
   private static AccessTokenClaims requireClaims(String userId, Authentication authentication) {
     if (authentication == null
         || !(authentication.getDetails() instanceof AccessTokenClaims claims)

@@ -346,6 +346,19 @@ public class LoginSessionService implements AccessSessionValidator, PushRegistra
     return loginSessionRepository.clearExpiredPushRegistrations(now(), limit);
   }
 
+  /**
+   * 사용자와 현재 세션의 잠금을 획득한 상태에서 등록 버전 및 설치 소유권을 확인하고 등록을 변경한다.
+   *
+   * <p>이전 버전의 동일 상태 재요청은 허용하되 최신 등록을 덮어쓰지 않는다. 동일 FID의 갱신은 제한된 간격으로만 허용한다.
+   *
+   * @param session 잠금과 소유권 검증이 완료된 현재 로그인 세션
+   * @param userId 인증된 사용자 ID
+   * @param sessionId 현재 로그인 세션 ID
+   * @param fid 등록할 설치 ID. 해제 시 null
+   * @param expectedVersion 클라이언트가 마지막으로 확인한 등록 버전
+   * @return 현재 또는 변경 이후의 서버 등록 버전
+   * @throws BusinessException 등록 버전·설치 소유권 충돌 또는 저장 실패 시
+   */
   private String updateLockedRegistration(
       LoginSession session, String userId, long sessionId, String fid, String expectedVersion) {
     LocalDateTime previous = session.getPushRegistrationUpdatedAt();
@@ -393,6 +406,13 @@ public class LoginSessionService implements AccessSessionValidator, PushRegistra
     return Registration.formatVersion(nextVersion);
   }
 
+  /**
+   * 사용자 행을 쓰기 잠금으로 조회하여 활성 회원인지 확인한다. 로그인 세션 변경과 탈퇴의 경합을 제어한다.
+   *
+   * @param userId 사용자 ID
+   * @param errorCode 회원이 없거나 활성 상태가 아닐 때 반환할 오류 코드
+   * @throws BusinessException 회원이 없거나 활성 상태가 아닌 경우
+   */
   private void lockActiveUser(String userId, ErrorCode errorCode) {
     User user =
         userRepository
@@ -403,19 +423,44 @@ public class LoginSessionService implements AccessSessionValidator, PushRegistra
     }
   }
 
+  /**
+   * 로그인 세션의 소유권과 만료 여부를 확인한다. 만료 시각과 현재 시각이 같으면 유효하지 않다.
+   *
+   * @param session 검증할 로그인 세션
+   * @param userId 기대하는 세션 소유자 ID
+   * @return 해당 사용자의 만료되지 않은 세션이면 true
+   */
   private boolean isOwnedUnexpired(LoginSession session, String userId) {
     return userId.equals(session.getUserId())
         && session.getExpiresAt().isAfter(LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
   }
 
+  /**
+   * DB의 마이크로초 정밀도와 일치하도록 현재 시각을 절삭한다.
+   *
+   * @return 마이크로초 단위의 UTC 기준 시각
+   */
   private LocalDateTime now() {
     return LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
   }
 
+  /**
+   * 동일 시각 또는 서버 시간 역전에도 등록 버전이 이전 값보다 증가하도록 보장한다.
+   *
+   * @param previous 이전 등록 변경 시각. 최초 변경 시 null
+   * @param now 현재 UTC 시각
+   * @return 이전 값보다 증가한 마이크로초 단위 등록 시각
+   */
   private static LocalDateTime nextRegistrationVersion(LocalDateTime previous, LocalDateTime now) {
     return previous != null && !now.isAfter(previous) ? previous.plusNanos(1000L) : now;
   }
 
+  /**
+   * 등록 버전이 서버에서 사용하는 UTC 문자열 및 마이크로초 정밀도와 일치하는지 검증한다.
+   *
+   * @param version 클라이언트가 전달한 등록 버전. 최초 등록 등은 null
+   * @return null 또는 서버 형식과 정확히 일치하는 버전이면 true
+   */
   private static boolean validRegistrationVersion(String version) {
     if (version == null) {
       return true;

@@ -116,6 +116,13 @@ public class NotificationController implements NotificationApiDocs {
     return CommonResponse.successWithoutData(request.getRequestId());
   }
 
+  /**
+   * API에서 사용하는 알림 유형 이름만 허용하고, 생략된 유형은 필터링하지 않는다.
+   *
+   * @param value 유형 필터 원문. 생략 시 null
+   * @return 알림 유형. 생략 시 null
+   * @throws BusinessException 지원하지 않는 알림 유형인 경우
+   */
   private static NotificationType parseType(String value) {
     if (value == null) {
       return null;
@@ -126,6 +133,13 @@ public class NotificationController implements NotificationApiDocs {
         .orElseThrow(() -> new BusinessException(CommonErrorCode.INVALID_REQUEST));
   }
 
+  /**
+   * 읽음 필터의 생략 여부를 보존하고 문자열 true와 false만 허용한다.
+   *
+   * @param value 읽음 필터 원문. 생략 시 null
+   * @return 읽음 여부. 생략 시 빈 Optional
+   * @throws BusinessException 허용하지 않는 읽음 필터인 경우
+   */
   private static Optional<Boolean> parseRead(String value) {
     if (value == null) {
       return Optional.empty();
@@ -137,6 +151,14 @@ public class NotificationController implements NotificationApiDocs {
     };
   }
 
+  /**
+   * 페이지 입력을 정수로 변환한다. 업무상 허용 범위는 서비스에서 검증한다.
+   *
+   * @param value 페이지 번호 또는 크기 원문
+   * @param defaultValue 필터 생략 시 사용할 기본값
+   * @return 변환한 정수 또는 기본값
+   * @throws BusinessException 숫자 형식이 아니거나 int 범위를 초과한 경우
+   */
   private static int parsePageValue(String value, int defaultValue) {
     if (value == null) {
       return defaultValue;
@@ -151,6 +173,13 @@ public class NotificationController implements NotificationApiDocs {
     }
   }
 
+  /**
+   * 알림 ID의 숫자 형식과 long 범위를 검증한다. 양수 여부는 서비스에서 검증한다.
+   *
+   * @param value 알림 ID 원문
+   * @return 변환된 알림 ID
+   * @throws BusinessException ID가 누락되거나 숫자 형식 또는 long 범위를 위반한 경우
+   */
   private static long parseNotificationId(String value) {
     if (value == null || !value.matches("[0-9]+")) {
       throw new BusinessException(NotificationErrorCode.INVALID_NOTIFICATION_ID);

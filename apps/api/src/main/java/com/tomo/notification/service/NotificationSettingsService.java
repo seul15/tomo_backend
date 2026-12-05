@@ -133,6 +133,13 @@ public class NotificationSettingsService implements NotificationSettingsAccessSe
     notificationSettingsRepository.deleteAllByUserId(userId);
   }
 
+  /**
+   * 회원가입 시 초기화되어야 하는 설정을 조회한다. 누락되거나 잘못된 저장값은 임의의 기본값으로 대체하지 않는다.
+   *
+   * @param userId 사용자 ID
+   * @return 유효한 수신 설정 엔티티
+   * @throws BusinessException 설정 행이 없거나 To-do 수신 값이 유효하지 않은 경우
+   */
   private NotificationSettings requireSettings(String userId) {
     NotificationSettings settings =
         notificationSettingsRepository
@@ -145,6 +152,11 @@ public class NotificationSettingsService implements NotificationSettingsAccessSe
     return settings;
   }
 
+  /**
+   * DB의 마이크로초 정밀도와 일치하도록 현재 시각을 절삭한다.
+   *
+   * @return 마이크로초 단위의 UTC 기준 시각
+   */
   private LocalDateTime now() {
     return LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
   }

@@ -268,6 +268,12 @@ public class TodoQueryService implements TodoFocusQueryService, TodoReminderQuer
         .map(TodoQueryService::toReminderCandidate);
   }
 
+  /**
+   * 다른 도메인이 To-do 엔티티에 직접 의존하지 않도록 예약 조회 결과를 불변 스냅샷으로 변환한다.
+   *
+   * @param todo 조회된 유효 예약의 To-do 엔티티
+   * @return 예약 처리에 필요한 불변 정보
+   */
   private static ReminderCandidate toReminderCandidate(Todo todo) {
     return new ReminderCandidate(
         todo.getId(),

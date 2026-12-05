@@ -347,14 +347,32 @@ public class TodoCommandService implements CategoryTodoSyncPort, TodoWithdrawalS
             .truncatedTo(ChronoUnit.MICROS);
   }
 
+  /**
+   * DB의 마이크로초 정밀도와 일치하도록 현재 시각을 절삭한다.
+   *
+   * @return 마이크로초 단위의 UTC 기준 시각
+   */
   private LocalDateTime now() {
     return LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
   }
 
+  /**
+   * 미래에 설정한 예약에만 활성화 시각을 기록하여 과거 예약의 소급 생성을 막는다.
+   *
+   * @param reminderAt UTC 예약 시각. 예약 미설정 시 null
+   * @param now UTC 변경 기준 시각
+   * @return 미래 예약이면 현재 시각, 그 외에는 null
+   */
   private static LocalDateTime activationTime(LocalDateTime reminderAt, LocalDateTime now) {
     return reminderAt != null && reminderAt.isAfter(now) ? now : null;
   }
 
+  /**
+   * 낙관적 갱신에 사용할 변경 시각이 이전 값보다 증가하도록 보장한다.
+   *
+   * @param previousUpdatedAt 이전 변경 시각
+   * @return 이전 값보다 증가한 마이크로초 단위 UTC 변경 시각
+   */
   private LocalDateTime nextUpdatedAt(LocalDateTime previousUpdatedAt) {
     LocalDateTime now = now();
     if (previousUpdatedAt != null && !now.isAfter(previousUpdatedAt)) {
