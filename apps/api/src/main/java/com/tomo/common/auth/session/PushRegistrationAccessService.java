@@ -43,7 +43,17 @@ public interface PushRegistrationAccessService {
      * @return UTC 등록 버전
      */
     public String version() {
-      return updatedAt.atOffset(ZoneOffset.UTC).toString();
+      return formatVersion(updatedAt);
+    }
+
+    /**
+     * API 응답과 푸시 payload가 동일한 형식의 등록 버전을 사용하도록 변환한다.
+     *
+     * @param updatedAt UTC 등록 변경 시각. 변경 이력이 없으면 null
+     * @return 서버 등록 버전. 변경 이력이 없으면 null
+     */
+    public static String formatVersion(LocalDateTime updatedAt) {
+      return updatedAt == null ? null : updatedAt.atOffset(ZoneOffset.UTC).toString();
     }
 
     /** 민감한 설치 ID를 제외한 진단용 문자열을 반환한다. */

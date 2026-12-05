@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 public class NotificationScheduler {
   private static final Logger LOG = LoggerFactory.getLogger(NotificationScheduler.class);
   private static final int BATCH_SIZE = 100;
+  private static final int MAX_REMINDER_BATCHES = 3;
   private static final int MAX_CLEANUP_BATCHES = 10;
   private final NotificationFacade notificationFacade;
   private final NotificationService notificationService;
@@ -27,7 +28,7 @@ public class NotificationScheduler {
    * 예약 처리 Facade와 알림 저장 서비스를 주입받는다.
    *
    * @param notificationFacade 예약 처리 Facade
-   * @param notificationService 만료 알림 삭제 서비스
+   * @param notificationService 기존 예약 확인 및 만료 알림 삭제 서비스
    * @param notificationPushService 커밋 이후 푸시 전달 및 등록 정보 정리 서비스
    */
   @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
@@ -40,25 +41,28 @@ public class NotificationScheduler {
     this.notificationPushService = notificationPushService;
   }
 
-  /** 10초 간격으로 후보를 조회하고 각각 재검증한다. */
+  /**
+   * 10초 간격으로 예약 후보를 제한된 배치만큼 조회하고 각각 재검증한다.
+   *
+   * <p>배치 한도에 도달하면 다음 실행에서 커서 이후부터 처리한다. 이미 생성된 예약은 회원 잠금 전에 제외하고, 신규 알림의 트랜잭션이 정상적으로 커밋된 이후에만 푸시
+   * 작업을 전달한다.
+   */
   @Scheduled(fixedDelay = 10000)
   public synchronized void processReminders() {
     try {
-      List<ReminderCandidate> candidates =
-          notificationFacade.findCandidates(afterAt, afterId, BATCH_SIZE);
-      for (ReminderCandidate candidate : candidates) {
-        try {
-          // Facade 트랜잭션이 정상 커밋되고 반환된 작업만 외부 발송 실행 풀에 전달한다.
-          notificationFacade.createReminder(candidate).ifPresent(notificationPushService::submit);
-        } catch (RuntimeException exception) {
-          LOG.error("To-do 예약 알림 처리 실패. todoId={}", candidate.todoId(), exception);
+      for (int batch = 0; batch < MAX_REMINDER_BATCHES; batch++) {
+        List<ReminderCandidate> candidates =
+            notificationFacade.findCandidates(afterAt, afterId, BATCH_SIZE);
+        for (ReminderCandidate candidate : candidates) {
+          processCandidate(candidate);
+          afterAt = candidate.reminderAt();
+          afterId = candidate.todoId();
         }
-        afterAt = candidate.reminderAt();
-        afterId = candidate.todoId();
-      }
-      if (candidates.size() < BATCH_SIZE) {
-        afterAt = null;
-        afterId = null;
+        if (candidates.size() < BATCH_SIZE) {
+          afterAt = null;
+          afterId = null;
+          break;
+        }
       }
     } catch (RuntimeException exception) {
       LOG.error("예약 알림 후보 조회 실패", exception);
@@ -70,6 +74,18 @@ public class NotificationScheduler {
       if (registrationCleanupPending) {
         cleanExpiredRegistrationBatch();
       }
+    }
+  }
+
+  private void processCandidate(ReminderCandidate candidate) {
+    try {
+      // 이 사전 조회의 트랜잭션은 종료된 뒤 회원 행을 잠근다. 최종 중복 검증은 생성 흐름에서 유지한다.
+      if (!notificationService.existsReminder(
+          candidate.userId(), candidate.todoId(), candidate.reminderAt())) {
+        notificationFacade.createReminder(candidate).ifPresent(notificationPushService::submit);
+      }
+    } catch (RuntimeException exception) {
+      LOG.error("To-do 예약 알림 처리 실패. todoId={}", candidate.todoId(), exception);
     }
   }
 

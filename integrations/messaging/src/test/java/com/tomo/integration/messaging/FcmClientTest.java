@@ -1,6 +1,7 @@
 package com.tomo.integration.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -18,6 +19,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class FcmClientTest {
   private static final Target FIRST =
@@ -62,9 +65,48 @@ class FcmClientTest {
     when(batch.getResponses()).thenReturn(List.of(rejected));
     when(messaging.sendEach(anyList())).thenReturn(batch).thenThrow(exception);
     try (FcmClient client = new FcmClient(messaging, () -> {})) {
-      // when & then
-      assertThat(client.sendEach(List.of(FIRST), 240)).containsExactly(Outcome.FAILED);
-      assertThat(client.sendEach(List.of(FIRST), 240)).containsExactly(Outcome.FAILED);
+      // when
+      List<Outcome> messageFailure = client.sendEach(List.of(FIRST), 240);
+      List<Outcome> batchFailure = client.sendEach(List.of(FIRST), 240);
+
+      // then
+      assertThat(messageFailure).containsExactly(Outcome.FAILED);
+      assertThat(batchFailure).containsExactly(Outcome.FAILED);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {0L, 301L, 2_419_200L})
+  @DisplayName("업무 예약 유예 시간과 관계없이 FCM이 허용하는 TTL은 발송 요청에 사용할 수 있다")
+  void acceptsFcmTtlRange(long ttlSeconds) throws FirebaseMessagingException {
+    // given
+    FirebaseMessaging messaging = mock(FirebaseMessaging.class);
+    BatchResponse batch = mock(BatchResponse.class);
+    SendResponse accepted = mock(SendResponse.class);
+    when(accepted.isSuccessful()).thenReturn(true);
+    when(batch.getResponses()).thenReturn(List.of(accepted));
+    when(messaging.sendEach(anyList())).thenReturn(batch);
+    try (FcmClient client = new FcmClient(messaging, () -> {})) {
+      // when
+      List<Outcome> outcomes = client.sendEach(List.of(FIRST), ttlSeconds);
+
+      // then
+      assertThat(outcomes).containsExactly(Outcome.ACCEPTED);
+      verify(messaging).sendEach(anyList());
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {-1L, 2_419_201L})
+  @DisplayName("FCM의 기술적 TTL 범위를 벗어나면 SDK를 호출하지 않는다")
+  void rejectsInvalidFcmTtl(long ttlSeconds) {
+    // given
+    FirebaseMessaging messaging = mock(FirebaseMessaging.class);
+    try (FcmClient client = new FcmClient(messaging, () -> {})) {
+      // then
+      assertThatIllegalArgumentException()
+          .isThrownBy(() -> client.sendEach(List.of(FIRST), ttlSeconds));
+      verifyNoInteractions(messaging);
     }
   }
 

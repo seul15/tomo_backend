@@ -254,7 +254,7 @@ public class LoginSessionService implements AccessSessionValidator, PushRegistra
             .findById(sessionId)
             .filter(value -> isOwnedUnexpired(value, userId))
             .orElseThrow(() -> new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN));
-    return registrationVersion(session.getPushRegistrationUpdatedAt());
+    return Registration.formatVersion(session.getPushRegistrationUpdatedAt());
   }
 
   /**
@@ -349,7 +349,7 @@ public class LoginSessionService implements AccessSessionValidator, PushRegistra
   private String updateLockedRegistration(
       LoginSession session, String userId, long sessionId, String fid, String expectedVersion) {
     LocalDateTime previous = session.getPushRegistrationUpdatedAt();
-    String currentVersion = registrationVersion(previous);
+    String currentVersion = Registration.formatVersion(previous);
     boolean same = Objects.equals(fid, session.getPushFid());
     if (!Objects.equals(expectedVersion, currentVersion)) {
       // 응답 유실 뒤 같은 상태로 재전송해도 최신 등록은 변경하지 않는다.
@@ -390,7 +390,7 @@ public class LoginSessionService implements AccessSessionValidator, PushRegistra
     if (loginSessionRepository.updatePushRegistration(sessionId, fid, nextVersion) != 1) {
       throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
     }
-    return registrationVersion(nextVersion);
+    return Registration.formatVersion(nextVersion);
   }
 
   private void lockActiveUser(String userId, ErrorCode errorCode) {
@@ -416,10 +416,6 @@ public class LoginSessionService implements AccessSessionValidator, PushRegistra
     return previous != null && !now.isAfter(previous) ? previous.plusNanos(1000L) : now;
   }
 
-  private static String registrationVersion(LocalDateTime value) {
-    return value == null ? null : value.atOffset(ZoneOffset.UTC).toString();
-  }
-
   private static boolean validRegistrationVersion(String version) {
     if (version == null) {
       return true;
@@ -429,7 +425,7 @@ public class LoginSessionService implements AccessSessionValidator, PushRegistra
     }
     try {
       LocalDateTime parsed = OffsetDateTime.parse(version).toLocalDateTime();
-      return parsed.getNano() % 1000 == 0 && version.equals(registrationVersion(parsed));
+      return parsed.getNano() % 1000 == 0 && version.equals(Registration.formatVersion(parsed));
     } catch (DateTimeParseException exception) {
       return false;
     }

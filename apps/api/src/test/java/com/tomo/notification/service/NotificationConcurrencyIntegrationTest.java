@@ -14,8 +14,11 @@ import com.tomo.todo.entity.Todo;
 import com.tomo.todo.entity.TodoPriority;
 import com.tomo.todo.repository.TodoRepository;
 import com.tomo.todo.service.TodoAccessService;
+import com.tomo.todo.service.TodoCommandService;
 import com.tomo.todo.service.TodoQueryService;
 import com.tomo.todo.service.TodoReminderQueryService.ReminderCandidate;
+import com.tomo.todo.service.command.UpdateTodoCommand;
+import com.tomo.todo.service.command.UpdateTodoCompletionCommand;
 import com.tomo.user.entity.User;
 import com.tomo.user.repository.UserRepository;
 import com.tomo.user.service.UserFocusSessionLockServiceImpl;
@@ -26,6 +29,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -55,6 +59,7 @@ import org.springframework.transaction.support.TransactionTemplate;
   NotificationService.class,
   NotificationSettingsService.class,
   TodoQueryService.class,
+  TodoCommandService.class,
   TodoAccessService.class,
   FocusQueryService.class,
   UserFocusSessionLockServiceImpl.class
@@ -75,6 +80,7 @@ class NotificationConcurrencyIntegrationTest {
   @Autowired private NotificationFacade notificationFacade;
   @Autowired private NotificationService notificationService;
   @Autowired private NotificationSettingsService settingsService;
+  @Autowired private TodoCommandService todoCommandService;
   @Autowired private ActiveUserWriteLock activeUserWriteLock;
   private TransactionTemplate transactionTemplate;
   private String userId;
@@ -245,6 +251,130 @@ class NotificationConcurrencyIntegrationTest {
         .isZero();
   }
 
+  @Test
+  @DisplayName("예약 시각 변경이 먼저 완료되면 이전 예약 알림을 생성하지 않는다")
+  void reschedulePreventsPreviousReminder() throws Exception {
+    // given
+    LocalDateTime newReminderAt = NOW.plusHours(1);
+    UpdateTodoCommand command =
+        new UpdateTodoCommand(
+            userId,
+            candidate.todoId(),
+            null,
+            null,
+            null,
+            null,
+            null,
+            newReminderAt.atOffset(ZoneOffset.UTC),
+            Set.of(UpdateTodoCommand.Field.REMINDER_AT));
+
+    // when
+    runWithLockedUser(
+        () -> todoCommandService.updateTodo(command),
+        () -> notificationFacade.createReminder(candidate));
+
+    // then
+    assertThat(todoRepository.findById(candidate.todoId()).orElseThrow().getReminderAt())
+        .isEqualTo(newReminderAt);
+    assertThat(
+            notificationService.existsReminder(userId, candidate.todoId(), candidate.reminderAt()))
+        .isFalse();
+  }
+
+  @Test
+  @DisplayName("예약 취소가 먼저 완료되면 이전 예약 알림을 생성하지 않는다")
+  void cancellationPreventsReminder() throws Exception {
+    // given
+    UpdateTodoCommand command =
+        new UpdateTodoCommand(
+            userId,
+            candidate.todoId(),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            Set.of(UpdateTodoCommand.Field.REMINDER_AT));
+
+    // when
+    runWithLockedUser(
+        () -> todoCommandService.updateTodo(command),
+        () -> notificationFacade.createReminder(candidate));
+
+    // then
+    assertThat(todoRepository.findById(candidate.todoId()).orElseThrow().getReminderAt()).isNull();
+    assertThat(
+            notificationService.existsReminder(userId, candidate.todoId(), candidate.reminderAt()))
+        .isFalse();
+  }
+
+  @Test
+  @DisplayName("To-do 삭제가 먼저 완료되면 이전 예약 알림을 생성하지 않는다")
+  void deletionPreventsReminder() throws Exception {
+    // when
+    runWithLockedUser(
+        () -> todoCommandService.deleteTodo(userId, candidate.todoId()),
+        () -> notificationFacade.createReminder(candidate));
+
+    // then
+    assertThat(todoRepository.findById(candidate.todoId()).orElseThrow().getDeletedAt())
+        .isNotNull();
+    assertThat(
+            notificationService.existsReminder(userId, candidate.todoId(), candidate.reminderAt()))
+        .isFalse();
+  }
+
+  @Test
+  @DisplayName("To-do 완료 처리가 먼저 끝나면 이전 예약 알림을 생성하지 않는다")
+  void completionPreventsReminder() throws Exception {
+    // given
+    UpdateTodoCompletionCommand command =
+        new UpdateTodoCompletionCommand(userId, candidate.todoId(), true);
+
+    // when
+    runWithLockedUser(
+        () -> todoCommandService.updateTodoCompletion(command),
+        () -> notificationFacade.createReminder(candidate));
+
+    // then
+    assertThat(todoRepository.findById(candidate.todoId()).orElseThrow().getCompletedAt())
+        .isNotNull();
+    assertThat(
+            notificationService.existsReminder(userId, candidate.todoId(), candidate.reminderAt()))
+        .isFalse();
+  }
+
+  @Test
+  @DisplayName("실제 MySQL에서 신규 알림 한 건만 푸시 작업을 생성하고 롤백된 알림은 남기지 않는다")
+  void returnsPushOnlyForNewCommittedReminder() {
+    // given
+    transactionTemplate.executeWithoutResult(
+        status -> settingsRepository.updatePushEnabledAt(userId, NOW.minusHours(2)));
+    transactionTemplate.executeWithoutResult(
+        status -> {
+          assertThat(notificationFacade.createReminder(candidate)).isPresent();
+          status.setRollbackOnly();
+        });
+    assertThat(
+            notificationRepository
+                .findNotifications(userId, null, null, NOW, PageRequest.of(0, 20))
+                .getTotalElements())
+        .isZero();
+
+    // when
+    Optional<PushRequest> first = notificationFacade.createReminder(candidate);
+    Optional<PushRequest> duplicate = notificationFacade.createReminder(candidate);
+
+    // then
+    assertThat(first).isPresent();
+    assertThat(duplicate).isEmpty();
+    assertThat(notificationRepository.findById(first.orElseThrow().notificationId())).isPresent();
+    assertThat(notificationFacade.isPushEligible(first.orElseThrow())).isTrue();
+    notificationService.markRead(userId, first.orElseThrow().notificationId());
+    assertThat(notificationFacade.isPushEligible(first.orElseThrow())).isFalse();
+  }
+
   private void runWithLockedUser(Runnable firstAction, Runnable competingAction) throws Exception {
     ExecutorService executor = Executors.newFixedThreadPool(2);
     CountDownLatch locked = new CountDownLatch(1);
@@ -295,35 +425,5 @@ class NotificationConcurrencyIntegrationTest {
     Clock clock() {
       return CLOCK;
     }
-  }
-
-  @Test
-  @DisplayName("실제 MySQL에서 신규 알림 한 건만 푸시 작업을 생성하고 롤백된 알림은 남기지 않는다")
-  void returnsPushOnlyForNewCommittedReminder() {
-    // given
-    transactionTemplate.executeWithoutResult(
-        status -> settingsRepository.updatePushEnabledAt(userId, NOW.minusHours(2)));
-    transactionTemplate.executeWithoutResult(
-        status -> {
-          assertThat(notificationFacade.createReminder(candidate)).isPresent();
-          status.setRollbackOnly();
-        });
-    assertThat(
-            notificationRepository
-                .findNotifications(userId, null, null, NOW, PageRequest.of(0, 20))
-                .getTotalElements())
-        .isZero();
-
-    // when
-    Optional<PushRequest> first = notificationFacade.createReminder(candidate);
-    Optional<PushRequest> duplicate = notificationFacade.createReminder(candidate);
-
-    // then
-    assertThat(first).isPresent();
-    assertThat(duplicate).isEmpty();
-    assertThat(notificationRepository.findById(first.orElseThrow().notificationId())).isPresent();
-    assertThat(notificationFacade.isPushEligible(first.orElseThrow())).isTrue();
-    notificationService.markRead(userId, first.orElseThrow().notificationId());
-    assertThat(notificationFacade.isPushEligible(first.orElseThrow())).isFalse();
   }
 }

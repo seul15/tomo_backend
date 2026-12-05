@@ -6,7 +6,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.LocalDateTime;
 
-/** 사용자별 To-do 알림 수신 설정을 매핑한다. */
+/** 사용자별 To-do 및 브라우저 푸시 수신 설정을 매핑한다. */
 @Entity
 @Table(name = "notification_settings")
 public class NotificationSettings {
@@ -26,7 +26,7 @@ public class NotificationSettings {
   protected NotificationSettings() {}
 
   /**
-   * 사용자별 설정 행을 생성한다.
+   * 사용자별 To-do 수신 설정 행을 생성한다. 브라우저 푸시는 기본적으로 비활성화한다.
    *
    * @param userId 사용자 ID
    * @param todoEnabledYn DB 저장값 1 또는 0

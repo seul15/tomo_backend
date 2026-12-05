@@ -5,6 +5,7 @@ import com.tomo.common.auth.session.PushRegistrationAccessService.Registration;
 import com.tomo.integration.messaging.FcmClient;
 import com.tomo.integration.messaging.FcmClient.Outcome;
 import com.tomo.integration.messaging.FcmClient.Target;
+import com.tomo.notification.entity.NotificationType;
 import com.tomo.notification.service.NotificationFacade.PushRequest;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Clock;
@@ -107,7 +108,7 @@ public class NotificationPushService {
                               "notificationId",
                               request.notificationId().toString(),
                               "type",
-                              "TODO",
+                              NotificationType.TODO_REMINDER.getApiName(),
                               "todoId",
                               request.candidate().todoId().toString(),
                               "sessionId",

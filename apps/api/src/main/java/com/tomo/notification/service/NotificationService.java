@@ -144,6 +144,21 @@ public class NotificationService {
   }
 
   /**
+   * 동일한 사용자와 To-do 및 예약 시각의 알림이 이미 생성되었는지 확인한다.
+   *
+   * <p>예약 후보의 사전 제외에 사용하며, 생성 트랜잭션의 잠금과 중복 검증을 대체하지 않는다.
+   *
+   * @param userId 사용자 ID
+   * @param todoId To-do ID
+   * @param scheduledFor UTC 예약 시각
+   * @return 동일 예약의 기존 알림이 존재하면 true
+   */
+  @Transactional(readOnly = true)
+  public boolean existsReminder(String userId, Long todoId, LocalDateTime scheduledFor) {
+    return repository.existsByUserIdAndTodoIdAndScheduledFor(userId, todoId, scheduledFor);
+  }
+
+  /**
    * 사용자 행 잠금 아래 동일 예약의 알림을 한 번만 저장한다.
    *
    * @param userId 사용자 ID
@@ -156,7 +171,7 @@ public class NotificationService {
   @Transactional(propagation = Propagation.MANDATORY)
   public Optional<Long> createReminder(
       String userId, Long todoId, String todoTitle, LocalDateTime scheduledFor, LocalDateTime now) {
-    if (repository.existsByUserIdAndTodoIdAndScheduledFor(userId, todoId, scheduledFor)) {
+    if (existsReminder(userId, todoId, scheduledFor)) {
       return Optional.empty();
     }
     Notification notification =
