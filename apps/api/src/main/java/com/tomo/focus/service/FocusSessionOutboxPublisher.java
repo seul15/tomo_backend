@@ -67,6 +67,14 @@ public class FocusSessionOutboxPublisher {
     }
   }
 
+  /**
+   * 집중 세션의 접속 정보와 이벤트 버전을 포함한 Outbox 이벤트를 저장한다.
+   *
+   * @param session 대상 집중 세션
+   * @param eventType Outbox 이벤트 유형
+   * @param eventVersion 이벤트 버전
+   * @param now 이벤트 생성 시각(UTC)
+   */
   private void publishEvent(
       FocusSession session,
       FocusSessionOutboxEventType eventType,
@@ -82,6 +90,13 @@ public class FocusSessionOutboxPublisher {
         new FocusSessionOutbox(session.getId(), eventType, eventVersion, payload, now));
   }
 
+  /**
+   * 집중 세션 Outbox 이벤트의 payload를 JSON 문자열로 변환한다.
+   *
+   * @param payload 변환할 Outbox 이벤트 데이터
+   * @return JSON 형식의 payload 문자열
+   * @throws IllegalStateException JSON 변환에 실패한 경우
+   */
   private String serialize(FocusSessionOutboxPayload payload) {
     try {
       return objectMapper.writeValueAsString(payload);
@@ -90,6 +105,13 @@ public class FocusSessionOutboxPublisher {
     }
   }
 
+  /**
+   * 집중 세션 Outbox 이벤트에 저장할 접속 정보와 이벤트 버전.
+   *
+   * @param usersId 사용자 식별자
+   * @param lastSeenAtEpochMillis 마지막 접속 시각(Epoch 밀리초)
+   * @param eventVersion 이벤트 버전
+   */
   private record FocusSessionOutboxPayload(
       String usersId, long lastSeenAtEpochMillis, String eventVersion) {}
 }
