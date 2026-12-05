@@ -21,8 +21,9 @@ public class NotificationScheduler {
   private final NotificationPushService notificationPushService;
   private LocalDateTime afterAt;
   private Long afterId;
-  private boolean cleanupPending;
-  private boolean registrationCleanupPending;
+  // 서버 시작 시 이전 실행에서 정리하지 못한 만료 데이터도 확인한다.
+  private boolean cleanupPending = true;
+  private boolean registrationCleanupPending = true;
 
   /**
    * 예약 처리 Facade와 알림 저장 서비스를 주입받는다.
@@ -46,6 +47,8 @@ public class NotificationScheduler {
    *
    * <p>배치 한도에 도달하면 다음 실행에서 커서 이후부터 처리한다. 이미 생성된 예약은 회원 잠금 전에 제외하고, 신규 알림의 트랜잭션이 정상적으로 커밋된 이후에만 푸시
    * 작업을 전달한다.
+   *
+   * <p>서버 시작 직후에는 이전 실행에서 남은 만료 데이터도 정리한다. 정리가 완료되지 않았거나 실패한 경우 다음 실행에서 이어서 처리한다.
    */
   @Scheduled(fixedDelay = 10000, scheduler = "notificationTaskScheduler")
   public synchronized void processReminders() {

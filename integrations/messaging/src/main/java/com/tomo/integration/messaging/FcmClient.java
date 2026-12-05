@@ -23,6 +23,14 @@ public final class FcmClient implements AutoCloseable {
   private final FirebaseMessaging messaging;
   private final Runnable shutdown;
 
+  /**
+   * Firebase 메시징 연결과 연결 종료에 사용할 콜백을 전달받는다.
+   *
+   * <p>Firebase가 설정되지 않았거나 초기화에 실패한 환경에서는 메시징 연결 없이 생성하여 일반 알림 기능에 영향을 주지 않도록 한다.
+   *
+   * @param messaging Firebase 메시징 연결. 푸시 비활성화 상태이면 null
+   * @param shutdown Firebase 연결 종료 콜백. 비활성화 상태에서는 빈 콜백
+   */
   FcmClient(FirebaseMessaging messaging, Runnable shutdown) {
     this.messaging = messaging;
     this.shutdown = shutdown;

@@ -168,11 +168,13 @@ public class UserController implements UserApiDocs {
   /**
    * 본인의 To-do 및 웹 푸시 수신 설정을 변경한다.
    *
+   * <p>요청에서 생략한 설정은 기존 값을 유지하며, 동일한 설정을 반복 요청하면 변경 시각을 보존한다.
+   *
    * @param userId 인증된 사용자 ID
    * @param body 수신 설정 변경 요청
    * @param request HTTP 요청
    * @return data 없는 공통 성공 응답
-   * @throws BusinessException 요청 본문 또는 회원 상태가 유효하지 않은 경우
+   * @throws BusinessException 요청 본문, 회원 상태 또는 설정 데이터가 유효하지 않거나 DB 잠금 경합이 발생한 경우
    */
   @Override
   @PatchMapping(

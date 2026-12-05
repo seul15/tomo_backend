@@ -6,17 +6,19 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.tomo.notification.config.NotificationPushConfig;
 import com.tomo.notification.service.NotificationFacade.PushRequest;
 import com.tomo.todo.service.TodoReminderQueryService.ReminderCandidate;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -81,7 +83,8 @@ class NotificationSchedulerTest {
 
     // then
     verify(notificationFacade, never()).createReminder(candidate);
-    verifyNoInteractions(notificationPushService);
+    verify(notificationPushService).clearExpiredRegistrations(100);
+    verifyNoMoreInteractions(notificationPushService);
   }
 
   @Test
@@ -172,6 +175,7 @@ class NotificationSchedulerTest {
 
     // then
     verify(notificationPushService).submit(request);
+    verify(notificationPushService).clearExpiredRegistrations(100);
     verifyNoMoreInteractions(notificationPushService);
   }
 
@@ -196,7 +200,7 @@ class NotificationSchedulerTest {
   }
 
   @Test
-  @DisplayName("알림 예약 작업의 전용 스케줄러를 생성하고 기존 기본 스케줄러는 유지한다")
+  @DisplayName("알림 전용 스케줄러가 작업 중이어도 기존 기본 스케줄러는 독립적으로 실행한다")
   void keepsDefaultScheduler() {
     // given
     ApplicationContextRunner runner =
@@ -204,18 +208,45 @@ class NotificationSchedulerTest {
             .withConfiguration(AutoConfigurations.of(TaskSchedulingAutoConfiguration.class))
             .withUserConfiguration(NotificationPushConfig.class, SchedulingTestConfig.class);
 
+    CountDownLatch notificationStarted = new CountDownLatch(1);
+    CountDownLatch releaseNotification = new CountDownLatch(1);
+    CountDownLatch defaultExecuted = new CountDownLatch(1);
+
     // when
     runner.run(
         context -> {
-          // then
           assertThat(context).hasNotFailed();
+
           TaskScheduler defaultScheduler = context.getBean("taskScheduler", TaskScheduler.class);
           ThreadPoolTaskScheduler notificationScheduler =
               context.getBean("notificationTaskScheduler", ThreadPoolTaskScheduler.class);
-          assertThat(context.getBean(TaskScheduler.class)).isSameAs(defaultScheduler);
-          assertThat(notificationScheduler).isNotSameAs(defaultScheduler);
-          assertThat(notificationScheduler.getScheduledThreadPoolExecutor().getCorePoolSize())
-              .isEqualTo(1);
+
+          try {
+            notificationScheduler.schedule(
+                () -> {
+                  notificationStarted.countDown();
+                  try {
+                    releaseNotification.await();
+                  } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                  }
+                },
+                Instant.now());
+
+            assertThat(notificationStarted.await(5, TimeUnit.SECONDS)).isTrue();
+
+            defaultScheduler.schedule(defaultExecuted::countDown, Instant.now());
+
+            // then
+            assertThat(context.getBean(TaskScheduler.class)).isSameAs(defaultScheduler);
+            assertThat(notificationScheduler).isNotSameAs(defaultScheduler);
+            assertThat(notificationScheduler.getScheduledThreadPoolExecutor().getCorePoolSize())
+                .isEqualTo(1);
+            assertThat(defaultExecuted.await(5, TimeUnit.SECONDS)).isTrue();
+          } finally {
+            // 검증 실패 시에도 대기 중인 작업을 해제하여 테스트 종료를 보장한다.
+            releaseNotification.countDown();
+          }
         });
   }
 
@@ -245,5 +276,67 @@ class NotificationSchedulerTest {
       candidates.add(new ReminderCandidate(id, "user-id", "학습", NOW, NOW.minusHours(1)));
     }
     return candidates;
+  }
+
+  @Test
+  @DisplayName("서버 시작 직후 남아 있는 만료 알림과 푸시 등록을 배치 단위로 정리한다")
+  void cleansExpiredDataAfterStartup() {
+    // given
+    NotificationScheduler scheduler =
+        new NotificationScheduler(notificationFacade, notificationService, notificationPushService);
+    when(notificationFacade.findCandidates(null, null, 100)).thenReturn(List.of());
+    when(notificationService.deleteExpiredBatch(100)).thenReturn(100, 0);
+    when(notificationPushService.clearExpiredRegistrations(100)).thenReturn(100, 0);
+
+    // when
+    scheduler.processReminders();
+    scheduler.processReminders();
+    scheduler.processReminders();
+
+    // then
+    verify(notificationService, times(2)).deleteExpiredBatch(100);
+    verify(notificationPushService, times(2)).clearExpiredRegistrations(100);
+  }
+
+  @Test
+  @DisplayName("서버 시작 후 만료 알림 정리가 실패해도 푸시 등록 정리는 독립적으로 수행한다")
+  void retriesStartupCleanupAfterFailure() {
+    // given
+    NotificationScheduler scheduler =
+        new NotificationScheduler(notificationFacade, notificationService, notificationPushService);
+    when(notificationFacade.findCandidates(null, null, 100)).thenReturn(List.of());
+    when(notificationService.deleteExpiredBatch(100))
+        .thenThrow(new IllegalStateException("만료 알림 정리 실패"))
+        .thenReturn(0);
+    when(notificationPushService.clearExpiredRegistrations(100)).thenReturn(0);
+
+    // when
+    scheduler.processReminders();
+    scheduler.processReminders();
+
+    // then
+    verify(notificationService, times(2)).deleteExpiredBatch(100);
+    verify(notificationPushService).clearExpiredRegistrations(100);
+  }
+
+  @Test
+  @DisplayName("서버 시작 후 푸시 등록 정리가 실패해도 만료 알림 정리는 독립적으로 완료한다")
+  void retriesStartupRegistrationCleanupAfterFailure() {
+    // given
+    NotificationScheduler scheduler =
+        new NotificationScheduler(notificationFacade, notificationService, notificationPushService);
+    when(notificationFacade.findCandidates(null, null, 100)).thenReturn(List.of());
+    when(notificationService.deleteExpiredBatch(100)).thenReturn(0);
+    when(notificationPushService.clearExpiredRegistrations(100))
+        .thenThrow(new IllegalStateException("만료 푸시 등록 정리 실패"))
+        .thenReturn(0);
+
+    // when
+    scheduler.processReminders();
+    scheduler.processReminders();
+
+    // then
+    verify(notificationService).deleteExpiredBatch(100);
+    verify(notificationPushService, times(2)).clearExpiredRegistrations(100);
   }
 }

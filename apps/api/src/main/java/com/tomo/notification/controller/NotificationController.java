@@ -83,13 +83,13 @@ public class NotificationController implements NotificationApiDocs {
   }
 
   /**
-   * 본인 알림을 읽음 처리한다.
+   * 본인 알림을 읽음 처리한다. 이미 읽은 알림은 최초 읽음 시각을 유지한다.
    *
    * @param userId 인증된 사용자 ID
    * @param notificationId 알림 ID
    * @param request HTTP 요청
    * @return data 없는 성공 응답
-   * @throws BusinessException 알림 ID 또는 접근 조건 오류
+   * @throws BusinessException 알림 ID, 회원 상태, 소유권 또는 만료 조건이 유효하지 않거나 DB 잠금 경합이 발생한 경우
    */
   @Override
   @PatchMapping(value = "/{notificationId}/read", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -102,11 +102,12 @@ public class NotificationController implements NotificationApiDocs {
   }
 
   /**
-   * 본인의 전체 유효 알림을 읽음 처리한다.
+   * 본인의 전체 유효 알림을 읽음 처리한다. 이미 읽은 알림의 읽음 시각은 유지한다.
    *
    * @param userId 인증된 사용자 ID
    * @param request HTTP 요청
    * @return data 없는 성공 응답
+   * @throws BusinessException 회원 상태가 유효하지 않거나 DB 잠금 경합이 발생한 경우
    */
   @Override
   @PatchMapping(value = "/read-all", produces = MediaType.APPLICATION_JSON_VALUE)

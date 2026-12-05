@@ -82,7 +82,16 @@ public class NotificationPushService {
     }
   }
 
-  // 외부 호출 동안 DB 트랜잭션을 유지하지 않는다. 배치마다 상태 및 만료 시간을 재확인한다.
+  /**
+   * 커밋된 예약 알림을 유효한 로그인 세션의 브라우저 설치에 배치 단위로 발송한다.
+   *
+   * <p>외부 호출 동안 DB 트랜잭션을 유지하지 않으며, 각 배치의 발송 전에 최신 등록 정보와 수신 설정, 읽음 상태, 집중 상태 및 남은 유효 시간을 다시 확인한다.
+   *
+   * <p>동일 작업에서 이미 발송을 시도한 세션은 제외한다. Firebase가 무효 등록으로 판정한 경우에만 발송 당시 등록 버전을 기준으로 해제를 시도하며, 일반 발송
+   * 실패는 재시도하지 않는다.
+   *
+   * @param request 커밋된 예약 알림의 푸시 작업
+   */
   void send(PushRequest request) {
     Set<Long> attemptedSessions = new HashSet<>();
     while (remainingSeconds(request) > 0) {
