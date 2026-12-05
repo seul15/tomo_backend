@@ -9,6 +9,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -93,7 +94,7 @@ public class NotificationSettingsService implements NotificationSettingsAccessSe
    * @param userId 인증된 사용자 ID
    * @param enabled To-do 수신 여부. null이면 유지
    * @param pushEnabled 웹 푸시 수신 여부. null이면 유지
-   * @throws BusinessException 회원이 비활성이거나 설정 데이터가 유효하지 않은 경우
+   * @throws BusinessException 요청·회원 상태·설정 데이터가 유효하지 않거나 DB 잠금 경합이 발생한 경우
    */
   @Override
   @Transactional
@@ -101,25 +102,29 @@ public class NotificationSettingsService implements NotificationSettingsAccessSe
     if (enabled == null && pushEnabled == null) {
       throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
     }
-    activeUserWriteLock.requireActiveUser(userId);
-    NotificationSettings settings = requireSettings(userId);
-    String next = enabled == null ? settings.getTodoEnabledYn() : enabled ? ENABLED : DISABLED;
-    LocalDateTime now = now();
-    if (!next.equals(settings.getTodoEnabledYn())) {
-      LocalDateTime changedAt = now;
-      // 서버 시간 오차로 실제 변경 순서가 역전되지 않도록 기존 시각을 보존한다.
-      if (changedAt.isBefore(settings.getUpdatedAt())) {
-        changedAt = settings.getUpdatedAt();
+    try {
+      activeUserWriteLock.requireActiveUser(userId);
+      NotificationSettings settings = requireSettings(userId);
+      String next = enabled == null ? settings.getTodoEnabledYn() : enabled ? ENABLED : DISABLED;
+      LocalDateTime now = now();
+      if (!next.equals(settings.getTodoEnabledYn())) {
+        LocalDateTime changedAt = now;
+        // 서버 시간 오차로 실제 변경 순서가 역전되지 않도록 기존 시각을 보존한다.
+        if (changedAt.isBefore(settings.getUpdatedAt())) {
+          changedAt = settings.getUpdatedAt();
+        }
+        if (notificationSettingsRepository.updateEnabled(userId, next, changedAt) != 1) {
+          throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
+        }
       }
-      if (notificationSettingsRepository.updateEnabled(userId, next, changedAt) != 1) {
+      if (pushEnabled != null
+          && pushEnabled != (settings.getPushEnabledAt() != null)
+          && notificationSettingsRepository.updatePushEnabledAt(userId, pushEnabled ? now : null)
+              != 1) {
         throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
       }
-    }
-    if (pushEnabled != null
-        && pushEnabled != (settings.getPushEnabledAt() != null)
-        && notificationSettingsRepository.updatePushEnabledAt(userId, pushEnabled ? now : null)
-            != 1) {
-      throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
+    } catch (PessimisticLockingFailureException exception) {
+      throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
     }
   }
 

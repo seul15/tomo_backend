@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.tomo.notification.config.NotificationPushConfig;
 import com.tomo.notification.service.NotificationFacade.PushRequest;
 import com.tomo.todo.service.TodoReminderQueryService.ReminderCandidate;
 import java.time.LocalDateTime;
@@ -23,6 +24,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.autoconfigure.task.TaskSchedulingAutoConfiguration;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.scheduling.TaskScheduler;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 @ExtendWith(MockitoExtension.class)
 class NotificationSchedulerTest {
@@ -185,6 +194,50 @@ class NotificationSchedulerTest {
     // then
     verify(notificationService, times(2)).deleteExpiredBatch(100);
   }
+
+  @Test
+  @DisplayName("알림 예약 작업의 전용 스케줄러를 생성하고 기존 기본 스케줄러는 유지한다")
+  void keepsDefaultScheduler() {
+    // given
+    ApplicationContextRunner runner =
+        new ApplicationContextRunner()
+            .withConfiguration(AutoConfigurations.of(TaskSchedulingAutoConfiguration.class))
+            .withUserConfiguration(NotificationPushConfig.class, SchedulingTestConfig.class);
+
+    // when
+    runner.run(
+        context -> {
+          // then
+          assertThat(context).hasNotFailed();
+          TaskScheduler defaultScheduler = context.getBean("taskScheduler", TaskScheduler.class);
+          ThreadPoolTaskScheduler notificationScheduler =
+              context.getBean("notificationTaskScheduler", ThreadPoolTaskScheduler.class);
+          assertThat(context.getBean(TaskScheduler.class)).isSameAs(defaultScheduler);
+          assertThat(notificationScheduler).isNotSameAs(defaultScheduler);
+          assertThat(notificationScheduler.getScheduledThreadPoolExecutor().getCorePoolSize())
+              .isEqualTo(1);
+        });
+  }
+
+  @Test
+  @DisplayName("예약 처리와 만료 정리 모두 동일한 알림 전용 스케줄러를 사용한다")
+  void routesBothJobsToNotificationScheduler() throws NoSuchMethodException {
+    // when
+    Scheduled processSchedule =
+        NotificationScheduler.class.getMethod("processReminders").getAnnotation(Scheduled.class);
+    Scheduled cleanupSchedule =
+        NotificationScheduler.class
+            .getMethod("cleanExpiredNotifications")
+            .getAnnotation(Scheduled.class);
+
+    // then
+    assertThat(processSchedule.scheduler()).isEqualTo("notificationTaskScheduler");
+    assertThat(cleanupSchedule.scheduler()).isEqualTo("notificationTaskScheduler");
+  }
+
+  @TestConfiguration(proxyBeanMethods = false)
+  @EnableScheduling
+  static class SchedulingTestConfig {}
 
   private static List<ReminderCandidate> candidates(long firstId) {
     List<ReminderCandidate> candidates = new ArrayList<>();

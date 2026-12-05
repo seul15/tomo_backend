@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -226,8 +227,8 @@ class UserControllerTest {
             "request.json",
             MediaType.APPLICATION_JSON_VALUE,
             """
-                            {"nickname":"집중토모","agreements":{"age14OrOlder":true,"termsAgreed":true,"privacyAgreed":true}}
-                            """
+                                    {"nickname":"집중토모","agreements":{"age14OrOlder":true,"termsAgreed":true,"privacyAgreed":true}}
+                                    """
                 .getBytes(StandardCharsets.UTF_8));
     when(userSignupFacade.completeSignup(
             eq("Bearer signup-jwt"), eq("집중토모"), eq(true), eq(true), eq(true), isNull()))
@@ -258,15 +259,15 @@ class UserControllerTest {
             "request.json",
             MediaType.APPLICATION_JSON_VALUE,
             """
-                                {
-                                  "nickname": "집중토모",
-                                  "agreements": {
-                                    "age14OrOlder": true,
-                                    "termsAgreed": true,
-                                    "privacyAgreed": true
-                                  }
-                                }
-                                """
+                                        {
+                                          "nickname": "집중토모",
+                                          "agreements": {
+                                            "age14OrOlder": true,
+                                            "termsAgreed": true,
+                                            "privacyAgreed": true
+                                          }
+                                        }
+                                        """
                 .getBytes(StandardCharsets.UTF_8));
 
     MockMultipartFile first =
@@ -299,15 +300,15 @@ class UserControllerTest {
             "request.json",
             MediaType.APPLICATION_JSON_VALUE,
             """
-                                {
-                                  "nickname": "집중토모",
-                                  "agreements": {
-                                    "age14OrOlder": true,
-                                    "termsAgreed": true,
-                                    "privacyAgreed": true
-                                  }
-                                }
-                                """
+                                        {
+                                          "nickname": "집중토모",
+                                          "agreements": {
+                                            "age14OrOlder": true,
+                                            "termsAgreed": true,
+                                            "privacyAgreed": true
+                                          }
+                                        }
+                                        """
                 .getBytes(StandardCharsets.UTF_8));
 
     when(userSignupFacade.completeSignup(
@@ -339,8 +340,8 @@ class UserControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                    {"authorizationCode":"new-code"}
-                    """));
+                                    {"authorizationCode":"new-code"}
+                                    """));
 
     // then
     result
@@ -363,8 +364,8 @@ class UserControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                    {"authorizationCode":"new-code"}
-                    """));
+                                    {"authorizationCode":"new-code"}
+                                    """));
 
     // then
     result
@@ -542,6 +543,30 @@ class UserControllerTest {
   }
 
   @Test
+  @DisplayName("수신 설정의 동시 요청 충돌은 공통 409 응답을 반환한다")
+  void returnsSettingsConflict() throws Exception {
+    // given
+    String token = accessToken();
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+    doThrow(new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT))
+        .when(notificationSettingsAccessService)
+        .updateSettings(USER_ID, false, null);
+
+    // when
+    ResultActions result =
+        mockMvc.perform(
+            patch(PATH + "/notification-settings")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"notificationEnabled\":false}"));
+
+    // then
+    result
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error.code").value("CONCURRENT_REQUEST_CONFLICT"));
+  }
+
+  @Test
   @DisplayName("수신 설정의 문자열·숫자·누락·중복 Boolean을 400으로 거부한다")
   void rejectsInvalidNotificationSettings() throws Exception {
     // given
@@ -555,7 +580,13 @@ class UserControllerTest {
       "{\"pushEnabled\":\"true\"}",
       "{\"notificationEnabled\":1}",
       "{\"notificationEnabled\":\"true\"}",
-      "{\"notificationEnabled\":true,\"notificationEnabled\":false}"
+      "{\"notificationEnabled\":true,\"notificationEnabled\":false}",
+      "null",
+      "[]",
+      "{\"systemEnabled\":false}",
+      "{\"notificationEnabled\":true} {}",
+      "{\"pushEnabled\":false} true",
+      "{\"notificationEnabled\":true} junk"
     };
 
     for (String body : invalid) {
@@ -627,7 +658,12 @@ class UserControllerTest {
         "{\"fid\":1,\"expectedVersion\":null}",
         "{\"fid\":null,\"expectedVersion\":false}",
         "{\"fid\":null,\"fid\":null,\"expectedVersion\":null}",
-        "{\"fid\":null,\"expectedVersion\":null,\"userId\":\"other\"}"
+        "{\"fid\":null,\"expectedVersion\":null,\"userId\":\"other\"}",
+        "null",
+        "[]",
+        "{\"fid\":null,\"expectedVersion\":null} {}",
+        "{\"fid\":null,\"expectedVersion\":null} true",
+        "{\"fid\":null,\"expectedVersion\":null} junk"
       })
   @DisplayName("등록 요청의 필수 필드 누락·중복·형식 오류·임의 소유자 전달을 거부한다")
   void rejectsInvalidPushRegistration(String body) throws Exception {

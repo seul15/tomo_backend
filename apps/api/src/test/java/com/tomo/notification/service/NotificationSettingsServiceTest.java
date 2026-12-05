@@ -3,8 +3,10 @@ package com.tomo.notification.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.tomo.common.auth.session.ActiveUserWriteLock;
@@ -27,6 +29,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
@@ -86,6 +89,51 @@ class NotificationSettingsServiceTest {
     // then
     verify(activeUserWriteLock).requireActiveUser(USER_ID);
     verify(repository).updateEnabled(USER_ID, "0", NOW);
+  }
+
+  @Test
+  @DisplayName("수신 설정의 회원 잠금 경합은 409로 변환하고 설정 조회를 수행하지 않는다")
+  void rejectsSettingsUserLockConflict() {
+    // given
+    doThrow(new CannotAcquireLockException("lock conflict"))
+        .when(activeUserWriteLock)
+        .requireActiveUser(USER_ID);
+
+    // when
+    Throwable thrown = catchThrowable(() -> service.updateSettings(USER_ID, false, null));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT));
+    verifyNoInteractions(repository);
+  }
+
+  @Test
+  @DisplayName("두 설정 변경 중 푸시 갱신의 잠금 경합은 성공 응답으로 처리하지 않는다")
+  void rejectsPushUpdateLockConflict() {
+    // given
+    when(repository.findById(USER_ID))
+        .thenReturn(Optional.of(new NotificationSettings(USER_ID, "1", NOW.minusMinutes(1))));
+    when(repository.updateEnabled(USER_ID, "0", NOW)).thenReturn(1);
+    when(repository.updatePushEnabledAt(USER_ID, NOW))
+        .thenThrow(new CannotAcquireLockException("lock conflict"));
+
+    // when
+    Throwable thrown = catchThrowable(() -> service.updateSettings(USER_ID, false, true));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT));
+    verify(repository).updateEnabled(USER_ID, "0", NOW);
+    verify(repository).updatePushEnabledAt(USER_ID, NOW);
   }
 
   @Test

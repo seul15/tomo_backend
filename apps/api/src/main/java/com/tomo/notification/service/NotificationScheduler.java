@@ -47,7 +47,7 @@ public class NotificationScheduler {
    * <p>배치 한도에 도달하면 다음 실행에서 커서 이후부터 처리한다. 이미 생성된 예약은 회원 잠금 전에 제외하고, 신규 알림의 트랜잭션이 정상적으로 커밋된 이후에만 푸시
    * 작업을 전달한다.
    */
-  @Scheduled(fixedDelay = 10000)
+  @Scheduled(fixedDelay = 10000, scheduler = "notificationTaskScheduler")
   public synchronized void processReminders() {
     try {
       for (int batch = 0; batch < MAX_REMINDER_BATCHES; batch++) {
@@ -95,7 +95,7 @@ public class NotificationScheduler {
   }
 
   /** 매일 UTC 04시에 만료 알림 및 만료 세션의 푸시 등록 정리를 시작한다. */
-  @Scheduled(cron = "0 0 4 * * *", zone = "UTC")
+  @Scheduled(cron = "0 0 4 * * *", zone = "UTC", scheduler = "notificationTaskScheduler")
   public synchronized void cleanExpiredNotifications() {
     cleanupPending = true;
     registrationCleanupPending = true;

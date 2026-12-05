@@ -15,6 +15,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -107,28 +108,33 @@ public class NotificationService {
    *
    * @param userId 인증된 사용자 ID
    * @param notificationId 알림 ID
-   * @throws BusinessException ID, 회원 상태, 소유권 또는 만료 조건 위반
+   * @throws BusinessException ID, 회원 상태, 소유권, 만료 조건 위반 또는 DB 잠금 경합
    */
   @Transactional
   public void markRead(String userId, Long notificationId) {
     if (notificationId == null || notificationId <= 0) {
       throw new BusinessException(NotificationErrorCode.INVALID_NOTIFICATION_ID);
     }
-    activeUserWriteLock.requireActiveUser(userId);
-    Optional<Notification> owned = repository.findOwnedForUpdate(notificationId, userId);
-    LocalDateTime now = now();
-    if (owned.isEmpty()) {
-      if (repository.existsByIdAndExpiresAtAfter(notificationId, now)) {
-        throw new BusinessException(NotificationErrorCode.NOTIFICATION_READ_FORBIDDEN);
+    try {
+      activeUserWriteLock.requireActiveUser(userId);
+      Optional<Notification> owned = repository.findOwnedForUpdate(notificationId, userId);
+      LocalDateTime now = now();
+      if (owned.isEmpty()) {
+        if (repository.existsByIdAndExpiresAtAfter(notificationId, now)) {
+          throw new BusinessException(NotificationErrorCode.NOTIFICATION_READ_FORBIDDEN);
+        }
+        throw new BusinessException(NotificationErrorCode.NOTIFICATION_NOT_FOUND);
       }
-      throw new BusinessException(NotificationErrorCode.NOTIFICATION_NOT_FOUND);
-    }
-    Notification notification = owned.orElseThrow();
-    if (!notification.getExpiresAt().isAfter(now)) {
-      throw new BusinessException(NotificationErrorCode.NOTIFICATION_NOT_FOUND);
-    }
-    if (notification.getReadAt() == null && repository.markRead(notificationId, userId, now) != 1) {
-      throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
+      Notification notification = owned.orElseThrow();
+      if (!notification.getExpiresAt().isAfter(now)) {
+        throw new BusinessException(NotificationErrorCode.NOTIFICATION_NOT_FOUND);
+      }
+      if (notification.getReadAt() == null
+          && repository.markRead(notificationId, userId, now) != 1) {
+        throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
+      }
+    } catch (PessimisticLockingFailureException exception) {
+      throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
     }
   }
 
@@ -136,11 +142,16 @@ public class NotificationService {
    * 사용자 행 잠금 아래 본인의 모든 유효한 미확인 알림을 읽음 처리한다.
    *
    * @param userId 인증된 사용자 ID
+   * @throws BusinessException 회원 상태가 유효하지 않거나 DB 잠금 경합이 발생한 경우
    */
   @Transactional
   public void markAllRead(String userId) {
-    activeUserWriteLock.requireActiveUser(userId);
-    repository.markAllRead(userId, now());
+    try {
+      activeUserWriteLock.requireActiveUser(userId);
+      repository.markAllRead(userId, now());
+    } catch (PessimisticLockingFailureException exception) {
+      throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
+    }
   }
 
   /**

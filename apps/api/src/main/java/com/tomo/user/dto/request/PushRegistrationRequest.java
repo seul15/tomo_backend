@@ -77,6 +77,10 @@ public record PushRegistrationRequest(
         return context.reportInputMismatch(
             PushRegistrationRequest.class, "fid와 expectedVersion이 필수입니다.");
       }
+      // 루트 요청 본문만 검사하여 중첩 객체의 다음 토큰을 소비하지 않는다.
+      if (parser.getParsingContext().inRoot() && parser.nextToken() != null) {
+        return context.reportInputMismatch(PushRegistrationRequest.class, "JSON 객체는 하나만 전달해야 합니다.");
+      }
       return new PushRegistrationRequest(fid, version);
     }
   }

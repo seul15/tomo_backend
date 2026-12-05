@@ -3,6 +3,7 @@ package com.tomo.notification.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -31,6 +32,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -210,6 +212,66 @@ class NotificationServiceTest {
     // then
     verify(activeUserWriteLock).requireActiveUser(USER_ID);
     verify(repository).markAllRead(USER_ID, NOW);
+  }
+
+  @Test
+  @DisplayName("개별 읽음의 회원 잠금 경합은 409로 변환하고 알림 조회를 수행하지 않는다")
+  void rejectsReadUserLockConflict() {
+    // given
+    doThrow(new CannotAcquireLockException("lock conflict"))
+        .when(activeUserWriteLock)
+        .requireActiveUser(USER_ID);
+
+    // when
+    Throwable thrown = catchThrowable(() -> service.markRead(USER_ID, ID));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT));
+    verifyNoInteractions(repository);
+  }
+
+  @Test
+  @DisplayName("개별 알림의 잠금 조회가 실패해도 동시 요청 충돌로 반환한다")
+  void rejectsNotificationLockConflict() {
+    // given
+    when(repository.findOwnedForUpdate(ID, USER_ID))
+        .thenThrow(new CannotAcquireLockException("lock conflict"));
+
+    // when
+    Throwable thrown = catchThrowable(() -> service.markRead(USER_ID, ID));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT));
+    verify(repository, never()).markRead(any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("전체 읽음 갱신의 DB 잠금 경합도 동시 요청 충돌로 반환한다")
+  void rejectsReadAllLockConflict() {
+    // given
+    when(repository.markAllRead(USER_ID, NOW))
+        .thenThrow(new CannotAcquireLockException("lock conflict"));
+
+    // when
+    Throwable thrown = catchThrowable(() -> service.markAllRead(USER_ID));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT));
   }
 
   @Test

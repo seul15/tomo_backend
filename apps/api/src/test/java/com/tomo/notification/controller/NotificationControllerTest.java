@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.tomo.common.auth.config.SecurityConfig;
 import com.tomo.common.auth.token.AccessTokenProvider;
 import com.tomo.common.exception.BusinessException;
+import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.notification.entity.NotificationType;
 import com.tomo.notification.exception.NotificationErrorCode;
 import com.tomo.notification.service.NotificationFacade;
@@ -241,6 +242,31 @@ class NotificationControllerTest {
     missing
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.error.code").value("NOTIFICATION_NOT_FOUND"));
+  }
+
+  @Test
+  @DisplayName("개별 및 전체 읽음의 잠금 경합은 공통 409 응답으로 변환한다")
+  void returnsReadConflicts() throws Exception {
+    // given
+    authenticate();
+    doThrow(new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT))
+        .when(notificationService)
+        .markRead(USER_ID, 1L);
+    doThrow(new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT))
+        .when(notificationService)
+        .markAllRead(USER_ID);
+
+    // when
+    ResultActions read =
+        mockMvc.perform(patch(PATH + "/1/read").header(HttpHeaders.AUTHORIZATION, bearer()));
+    ResultActions all =
+        mockMvc.perform(patch(PATH + "/read-all").header(HttpHeaders.AUTHORIZATION, bearer()));
+
+    // then
+    read.andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error.code").value("CONCURRENT_REQUEST_CONFLICT"));
+    all.andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error.code").value("CONCURRENT_REQUEST_CONFLICT"));
   }
 
   private void authenticate() {
