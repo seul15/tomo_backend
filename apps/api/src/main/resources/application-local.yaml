@@ -67,6 +67,9 @@ scalar:
   url: /v3/api-docs
 
 tomo:
+  push:
+    firebase:
+      project-id: ${FIREBASE_PROJECT_ID:}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}
   oauth:

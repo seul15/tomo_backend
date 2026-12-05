@@ -3,6 +3,7 @@ package com.tomo.user.service;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.notification.service.NotificationSettingsAccessService;
+import com.tomo.notification.service.NotificationSettingsAccessService.Settings;
 import com.tomo.user.service.model.SocialIdentityDetails;
 import com.tomo.user.service.model.UserProfileDetails;
 import com.tomo.user.service.model.UserProfileResult;
@@ -58,12 +59,15 @@ public class UserProfileFacade {
 
     SocialIdentityDetails social = socialIdentityQueryService.getProfileDetailsByUserId(userId);
 
+    Settings settings = notificationSettingsAccessService.getSettings(userId);
+
     return new UserProfileResult(
         profile.nickname(),
         profile.profileImageUrl(),
         social.email(),
         social.provider(),
-        notificationSettingsAccessService.isEnabled(userId));
+        settings.notificationEnabled(),
+        settings.pushEnabled());
   }
 
   /**

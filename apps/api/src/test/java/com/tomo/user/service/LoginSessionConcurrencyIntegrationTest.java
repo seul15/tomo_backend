@@ -863,4 +863,49 @@ class LoginSessionConcurrencyIntegrationTest {
       return new ObjectMapper();
     }
   }
+
+  @Test
+  @DisplayName("푸시 등록과 로그아웃이 경합하더라도 삭제된 로그인 세션이나 등록이 되살아나지 않는다")
+  void doesNotRestorePushRegistrationAfterLogout() throws Exception {
+    // given
+    String fid = "c123456789012345678901";
+    ExecutorService executor = Executors.newFixedThreadPool(2);
+    CountDownLatch start = new CountDownLatch(1);
+    try {
+      Future<String> registration =
+          executor.submit(
+              () -> {
+                start.await();
+                try {
+                  sessionService.updatePushRegistration(userId, sessionId, fid, null);
+                  return "REGISTERED";
+                } catch (BusinessException exception) {
+                  if (exception.getErrorCode() != AuthErrorCode.INVALID_ACCESS_TOKEN) {
+                    throw exception;
+                  }
+                  return "REJECTED";
+                }
+              });
+      Future<?> logout =
+          executor.submit(
+              () -> {
+                start.await();
+                facade.logout(userId, sessionId);
+                return null;
+              });
+
+      // when
+      start.countDown();
+      String result = registration.get(20, TimeUnit.SECONDS);
+      logout.get(20, TimeUnit.SECONDS);
+
+      // then
+      assertThat(result).isIn("REGISTERED", "REJECTED");
+      assertThat(loginSessionRepository.findById(sessionId)).isEmpty();
+      assertThat(loginSessionRepository.findByPushFid(fid)).isEmpty();
+      assertThat(sessionService.findActiveRegistrations(userId)).isEmpty();
+    } finally {
+      executor.shutdownNow();
+    }
+  }
 }

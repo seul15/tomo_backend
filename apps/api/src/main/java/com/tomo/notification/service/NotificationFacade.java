@@ -11,6 +11,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -99,30 +100,42 @@ public class NotificationFacade implements NotificationWithdrawalService {
    * <p>회원 잠금 전에 To-do나 설정을 조회하지 않아 이전 스냅샷을 사용하지 않는다.
    *
    * @param candidate 예약 후보
+   * @return 새로 생성한 푸시 작업. 중복 또는 생성 당시 발송 제외 상태면 빈 Optional
    */
   @Transactional
-  public void createReminder(ReminderCandidate candidate) {
+  public Optional<PushRequest> createReminder(ReminderCandidate candidate) {
     if (!activeUserWriteLock.lockExistingUser(candidate.userId())) {
-      return;
+      return Optional.empty();
     }
     LocalDateTime now = now();
-    todoReminderQueryService
+    return todoReminderQueryService
         .findEligibleReminder(
             candidate.userId(), candidate.todoId(), now.minusMinutes(GRACE_MINUTES), now)
-        .filter(
-            current ->
-                current.reminderAt().equals(candidate.reminderAt())
-                    && current.activatedAt().equals(candidate.activatedAt()))
+        .filter(current -> sameReservation(current, candidate))
         .filter(
             current -> settingsService.isEnabledForReminder(current.userId(), current.reminderAt()))
-        .ifPresent(
+        .flatMap(
             current ->
-                notificationService.createReminder(
-                    current.userId(),
-                    current.todoId(),
-                    current.title(),
-                    current.reminderAt(),
-                    now));
+                notificationService
+                    .createReminder(
+                        current.userId(),
+                        current.todoId(),
+                        current.title(),
+                        current.reminderAt(),
+                        now)
+                    .filter(
+                        id ->
+                            settingsService.isPushEnabledForReminder(
+                                current.userId(), current.reminderAt()))
+                    // 생성 시점에 집중 중이었다면 종료 후 지연 발송하지 않는다.
+                    .filter(
+                        id ->
+                            !focusNotificationQueryService.suppressTodoNotification(
+                                current.userId(), now))
+                    .map(
+                        id ->
+                            new PushRequest(
+                                id, current, current.reminderAt().plusMinutes(GRACE_MINUTES))));
   }
 
   /**
@@ -140,4 +153,53 @@ public class NotificationFacade implements NotificationWithdrawalService {
   private LocalDateTime now() {
     return LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
   }
+
+  /**
+   * 커밋된 예약 알림의 발송 조건을 최신 DB 상태로 다시 확인한다. 조회만 수행하며 집중 세션의 접속 시각이나 예약 상태를 변경하지 않는다.
+   *
+   * @param request 생성 당시 예약 스냅샷
+   * @return 아직 미확인·미만료 상태이며 예약과 수신 조건이 유효하면 true
+   */
+  @Transactional(readOnly = true)
+  public boolean isPushEligible(PushRequest request) {
+    LocalDateTime now = now();
+    ReminderCandidate candidate = request.candidate();
+    if (!request.validUntil().isAfter(now)
+        || !notificationService.isUnreadReminder(
+            candidate.userId(),
+            request.notificationId(),
+            candidate.todoId(),
+            candidate.reminderAt(),
+            now)) {
+      return false;
+    }
+    return todoReminderQueryService
+        .findEligibleReminder(
+            candidate.userId(), candidate.todoId(), now.minusMinutes(GRACE_MINUTES), now)
+        .filter(current -> sameReservation(current, candidate))
+        .filter(
+            current -> settingsService.isEnabledForReminder(current.userId(), current.reminderAt()))
+        .filter(
+            current ->
+                settingsService.isPushEnabledForReminder(current.userId(), current.reminderAt()))
+        .filter(
+            current ->
+                !focusNotificationQueryService.suppressTodoNotification(current.userId(), now))
+        .isPresent();
+  }
+
+  private static boolean sameReservation(ReminderCandidate current, ReminderCandidate previous) {
+    return current.reminderAt().equals(previous.reminderAt())
+        && current.activatedAt().equals(previous.activatedAt());
+  }
+
+  /**
+   * 커밋 이후 발송할 예약 알림의 불변 정보.
+   *
+   * @param notificationId 생성된 알림 ID
+   * @param candidate 생성 당시 예약 스냅샷
+   * @param validUntil 푸시의 UTC 유효기간 상한
+   */
+  public record PushRequest(
+      Long notificationId, ReminderCandidate candidate, LocalDateTime validUntil) {}
 }

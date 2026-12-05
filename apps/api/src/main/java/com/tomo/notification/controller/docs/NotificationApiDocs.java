@@ -45,7 +45,10 @@ public interface NotificationApiDocs {
           - TODO는 todoId를 반환하고 SYSTEM은 null입니다. 삭제된 To-do도 기존 알림은 유지합니다.
           - read는 최초 읽음 시각 기록 여부, createdAt은 UTC ISO 8601입니다.
           - suppressTodoNotification은 복구 기한 내 활성 집중 세션이 있을 때 true입니다. 알림 목록은 유지하되 즉시 노출만 제한합니다. 마지막 접속 시각은 갱신하지 않습니다.
-          - 읽지 않은 알림 감지는 read=false&page=0&size=1을 30초마다 조회하고 totalElements를 사용합니다. 집중 중 필수 시스템 표시에는 type=SYSTEM을 사용합니다.
+          - FCM 수신 시 이 API를 갱신하고, read=false&page=0&size=1을 30초마다 조회하는 방식도 보조 수단으로 유지합니다.
+          - 집중 중 필수 시스템 표시에는 type=SYSTEM을 사용합니다. 집중 중 생성된 To-do는 푸시하지 않으며 종료 후 목록에서만 확인합니다.
+          - 푸시 수신 자체로 읽음 처리하지 않습니다. 클릭 시 인증·소유권 확인 후 기존 읽음 API를 사용합니다.
+          - Firebase 접수 여부나 브라우저 푸시 실패와 무관하게 DB 목록이 최종 기준입니다.
 
           ### 오류
           - 400 INVALID_REQUEST: 잘못된 조회 조건.

@@ -28,6 +28,9 @@ scalar:
   enabled: false
 
 tomo:
+  push:
+    firebase:
+      project-id: ""
   auth:
     jwt-secret-base64: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
     access-token-expiration: 1h

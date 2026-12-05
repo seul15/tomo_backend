@@ -156,14 +156,18 @@ class NotificationPersistenceTest {
         new NotificationSettingsService(settingsRepository, mock(ActiveUserWriteLock.class), CLOCK);
 
     // when
-    service.updateEnabled(owner, true);
+    service.updateSettings(owner, true, null);
     assertThat(settingsRepository.findById(owner).orElseThrow().getUpdatedAt()).isEqualTo(original);
-    service.updateEnabled(owner, false);
+    service.updateSettings(owner, null, true);
+    assertThat(settingsRepository.findById(owner).orElseThrow().getUpdatedAt()).isEqualTo(original);
+    assertThat(settingsRepository.findById(owner).orElseThrow().getPushEnabledAt()).isEqualTo(NOW);
+    service.updateSettings(owner, false, null);
 
     // then
     NotificationSettings settings = settingsRepository.findById(owner).orElseThrow();
     assertThat(settings.getTodoEnabledYn()).isEqualTo("0");
     assertThat(settings.getUpdatedAt()).isEqualTo(NOW);
+    assertThat(settings.getPushEnabledAt()).isEqualTo(NOW);
   }
 
   @Test

@@ -36,4 +36,16 @@ public interface NotificationSettingsRepository
   @Modifying(flushAutomatically = true, clearAutomatically = true)
   @Query("delete from NotificationSettings s where s.userId = :userId")
   int deleteAllByUserId(@Param("userId") String userId);
+
+  /**
+   * 웹 푸시 설정만 변경한다. To-do 예약 유효성에 사용되는 updatedAt은 보존한다.
+   *
+   * @param userId 사용자 ID
+   * @param enabledAt UTC 활성화 시각 또는 OFF(null)
+   * @return 변경 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query("update NotificationSettings s set s.pushEnabledAt = :enabledAt where s.userId = :userId")
+  int updatePushEnabledAt(
+      @Param("userId") String userId, @Param("enabledAt") LocalDateTime enabledAt);
 }

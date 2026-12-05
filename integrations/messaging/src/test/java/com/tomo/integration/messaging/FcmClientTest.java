@@ -1,0 +1,96 @@
+package com.tomo.integration.messaging;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.google.firebase.messaging.BatchResponse;
+import com.google.firebase.messaging.FirebaseMessaging;
+import com.google.firebase.messaging.FirebaseMessagingException;
+import com.google.firebase.messaging.MessagingErrorCode;
+import com.google.firebase.messaging.SendResponse;
+import com.tomo.integration.messaging.FcmClient.Outcome;
+import com.tomo.integration.messaging.FcmClient.Target;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+class FcmClientTest {
+  private static final Target FIRST =
+      new Target("c123456789012345678901", Map.of("notificationId", "50"));
+  private static final Target SECOND =
+      new Target("d123456789012345678901", Map.of("notificationId", "50"));
+
+  @Test
+  @DisplayName("FCM의 접수 결과와 UNREGISTERED 오류만 구분하여 원래 순서대로 반환한다")
+  void distinguishesUnregisteredFromOtherFailures() throws FirebaseMessagingException {
+    // given
+    FirebaseMessaging messaging = mock(FirebaseMessaging.class);
+    BatchResponse batch = mock(BatchResponse.class);
+    SendResponse accepted = mock(SendResponse.class);
+    SendResponse rejected = mock(SendResponse.class);
+    FirebaseMessagingException exception = mock(FirebaseMessagingException.class);
+    when(accepted.isSuccessful()).thenReturn(true);
+    when(rejected.getException()).thenReturn(exception);
+    when(exception.getMessagingErrorCode()).thenReturn(MessagingErrorCode.UNREGISTERED);
+    when(batch.getResponses()).thenReturn(List.of(accepted, rejected));
+    when(messaging.sendEach(anyList())).thenReturn(batch);
+    try (FcmClient client = new FcmClient(messaging, () -> {})) {
+      // when
+      List<Outcome> outcomes = client.sendEach(List.of(FIRST, SECOND), 240);
+
+      // then
+      assertThat(outcomes).containsExactly(Outcome.ACCEPTED, Outcome.UNREGISTERED);
+      verify(messaging).sendEach(anyList());
+    }
+  }
+
+  @Test
+  @DisplayName("INVALID_ARGUMENT 및 배치 전체 장애는 무효 설치로 판단하지 않는다")
+  void keepsRegistrationOnMessageOrBatchError() throws FirebaseMessagingException {
+    // given
+    FirebaseMessaging messaging = mock(FirebaseMessaging.class);
+    BatchResponse batch = mock(BatchResponse.class);
+    SendResponse rejected = mock(SendResponse.class);
+    FirebaseMessagingException exception = mock(FirebaseMessagingException.class);
+    when(rejected.getException()).thenReturn(exception);
+    when(exception.getMessagingErrorCode()).thenReturn(MessagingErrorCode.INVALID_ARGUMENT);
+    when(batch.getResponses()).thenReturn(List.of(rejected));
+    when(messaging.sendEach(anyList())).thenReturn(batch).thenThrow(exception);
+    try (FcmClient client = new FcmClient(messaging, () -> {})) {
+      // when & then
+      assertThat(client.sendEach(List.of(FIRST), 240)).containsExactly(Outcome.FAILED);
+      assertThat(client.sendEach(List.of(FIRST), 240)).containsExactly(Outcome.FAILED);
+    }
+  }
+
+  @Test
+  @DisplayName("전송 대상이 없으면 SDK를 호출하지 않는다")
+  void skipsEmptyBatch() {
+    // given
+    FirebaseMessaging messaging = mock(FirebaseMessaging.class);
+    try (FcmClient client = new FcmClient(messaging, () -> {})) {
+      // when
+      List<Outcome> outcomes = client.sendEach(List.of(), 240);
+
+      // then
+      assertThat(outcomes).isEmpty();
+      verifyNoInteractions(messaging);
+    }
+  }
+
+  @Test
+  @DisplayName("프로젝트 설정이 없으면 Firebase 없이 동작한다")
+  void disablesUnconfiguredFirebase() {
+    // when
+    try (FcmClient client = new FcmConfiguration().fcmClient("")) {
+      // then
+      assertThat(client.isAvailable()).isFalse();
+      assertThat(client.sendEach(List.of(FIRST), 240)).containsExactly(Outcome.FAILED);
+    }
+  }
+}

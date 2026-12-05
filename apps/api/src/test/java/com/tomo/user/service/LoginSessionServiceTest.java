@@ -3,12 +3,17 @@ package com.tomo.user.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.tomo.common.auth.exception.AuthErrorCode;
+import com.tomo.common.auth.session.PushRegistrationAccessService.Registration;
 import com.tomo.common.exception.BusinessException;
+import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.user.entity.AccountStatus;
 import com.tomo.user.entity.LoginSession;
 import com.tomo.user.entity.User;
@@ -18,6 +23,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -299,6 +305,100 @@ class LoginSessionServiceTest {
     assertThatThrownBy(() -> service.createForActiveUser(USER_ID, now.minusSeconds(1)))
         .isInstanceOf(IllegalArgumentException.class);
 
+    verifyNoInteractions(userRepository, loginSessionRepository);
+  }
+
+  @Test
+  @DisplayName("사용자와 로그인 세션의 유효성을 잠금 확인하고 설치 등록을 저장한다")
+  void registersInstallationForOwnedSession() {
+    // given
+    String fid = "c123456789012345678901";
+    LocalDateTime now = LocalDateTime.ofInstant(NOW, ZoneOffset.UTC);
+    when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
+    when(user.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);
+    when(loginSessionRepository.findByIdForUpdate(SESSION_ID)).thenReturn(Optional.of(session));
+    when(session.getUserId()).thenReturn(USER_ID);
+    when(session.getExpiresAt()).thenReturn(now.plusDays(1));
+    when(loginSessionRepository.updatePushRegistration(SESSION_ID, fid, now)).thenReturn(1);
+
+    // when
+    String version = service.updatePushRegistration(USER_ID, SESSION_ID, fid, null);
+
+    // then
+    assertThat(version).isEqualTo(now.atOffset(ZoneOffset.UTC).toString());
+    verify(loginSessionRepository).updatePushRegistration(SESSION_ID, fid, now);
+  }
+
+  @Test
+  @DisplayName("오래된 버전으로 새로운 등록을 해제할 수 없다")
+  void rejectsStaleRegistrationUpdate() {
+    // given
+    LocalDateTime now = LocalDateTime.ofInstant(NOW, ZoneOffset.UTC);
+    when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
+    when(user.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);
+    when(loginSessionRepository.findByIdForUpdate(SESSION_ID)).thenReturn(Optional.of(session));
+    when(session.getUserId()).thenReturn(USER_ID);
+    when(session.getExpiresAt()).thenReturn(now.plusDays(1));
+    when(session.getPushFid()).thenReturn("c123456789012345678901");
+    when(session.getPushRegistrationUpdatedAt()).thenReturn(now);
+
+    // when & then
+    assertThatThrownBy(() -> service.updatePushRegistration(USER_ID, SESSION_ID, null, null))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT));
+    verify(loginSessionRepository, never())
+        .updatePushRegistration(anyLong(), nullable(String.class), any());
+  }
+
+  @Test
+  @DisplayName("무효 설치 해제는 발송 당시 세션·설치·버전이 일치할 때만 수행한다")
+  void clearsMatchingRegistrationOnly() {
+    // given
+    LocalDateTime now = LocalDateTime.ofInstant(NOW, ZoneOffset.UTC);
+    Registration registration = new Registration(SESSION_ID, "c123456789012345678901", now);
+
+    // when
+    service.clearInvalidRegistration(registration);
+
+    // then
+    verify(loginSessionRepository)
+        .clearMatchingPushRegistration(SESSION_ID, registration.fid(), now, now.plusNanos(1000));
+  }
+
+  @Test
+  @DisplayName("발송 대상은 활성 회원의 만료되지 않은 등록 세션만 조회한다")
+  void selectsActiveRegistrations() {
+    // given
+    LocalDateTime now = LocalDateTime.ofInstant(NOW, ZoneOffset.UTC);
+    when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+    when(user.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);
+    when(loginSessionRepository.findByUserIdAndExpiresAtAfterAndPushFidIsNotNullOrderByIdAsc(
+            USER_ID, now))
+        .thenReturn(List.of(session));
+    when(session.getId()).thenReturn(SESSION_ID);
+    when(session.getPushFid()).thenReturn("c123456789012345678901");
+    when(session.getPushRegistrationUpdatedAt()).thenReturn(now);
+
+    // when
+    List<Registration> registrations = service.findActiveRegistrations(USER_ID);
+
+    // then
+    assertThat(registrations)
+        .containsExactly(new Registration(SESSION_ID, "c123456789012345678901", now));
+  }
+
+  @Test
+  @DisplayName("형식에 맞지 않는 FID는 저장소 접근 없이 거부한다")
+  void rejectsInvalidFid() {
+    // when & then
+    assertThatThrownBy(() -> service.updatePushRegistration(USER_ID, SESSION_ID, "invalid", null))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.INVALID_REQUEST));
     verifyNoInteractions(userRepository, loginSessionRepository);
   }
 }

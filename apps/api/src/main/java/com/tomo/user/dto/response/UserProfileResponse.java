@@ -11,6 +11,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param email 연결된 이메일
  * @param provider 소셜 인증 제공자
  * @param notificationEnabled To-do 알림 수신 여부
+ * @param pushEnabled 웹 푸시 수신 여부
+ * @param pushRegistrationVersion 현재 로그인 세션의 서버 등록 버전
  */
 @Schema(description = "내 계정 및 프로필 조회 응답")
 public record UserProfileResponse(
@@ -38,20 +40,34 @@ public record UserProfileResponse(
             description = "To-do 알림 수신 여부",
             example = "true",
             requiredMode = Schema.RequiredMode.REQUIRED)
-        boolean notificationEnabled) {
+        boolean notificationEnabled,
+    @Schema(
+            description = "계정의 브라우저 푸시 수신 설정",
+            example = "false",
+            requiredMode = Schema.RequiredMode.REQUIRED)
+        boolean pushEnabled,
+    @Schema(
+            description = "현재 로그인 세션의 등록 버전. 변경 이력이 없으면 null",
+            nullable = true,
+            example = "2026-12-05T14:30:00.000001Z",
+            requiredMode = Schema.RequiredMode.REQUIRED)
+        String pushRegistrationVersion) {
 
   /**
    * 서비스 결과를 HTTP 응답으로 변환한다.
    *
    * @param result 프로필 조회 결과
+   * @param pushRegistrationVersion 현재 로그인 세션의 등록 버전
    * @return 프로필 조회 응답
    */
-  public static UserProfileResponse from(UserProfileResult result) {
+  public static UserProfileResponse from(UserProfileResult result, String pushRegistrationVersion) {
     return new UserProfileResponse(
         result.nickname(),
         result.profileImageUrl(),
         result.email(),
         result.provider().name(),
-        result.notificationEnabled());
+        result.notificationEnabled(),
+        result.pushEnabled(),
+        pushRegistrationVersion);
   }
 }

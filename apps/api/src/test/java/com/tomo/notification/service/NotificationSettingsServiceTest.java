@@ -54,6 +54,7 @@ class NotificationSettingsServiceTest {
     verify(repository).saveAndFlush(captor.capture());
     assertThat(captor.getValue().getTodoEnabledYn()).isEqualTo("1");
     assertThat(captor.getValue().getUpdatedAt()).isEqualTo(NOW);
+    assertThat(captor.getValue().getPushEnabledAt()).isNull();
   }
 
   @Test
@@ -78,7 +79,7 @@ class NotificationSettingsServiceTest {
     when(repository.updateEnabled(USER_ID, "0", NOW)).thenReturn(1);
 
     // when
-    service.updateEnabled(USER_ID, false);
+    service.updateSettings(USER_ID, false, null);
 
     // then
     verify(activeUserWriteLock).requireActiveUser(USER_ID);
@@ -93,7 +94,7 @@ class NotificationSettingsServiceTest {
         .thenReturn(Optional.of(new NotificationSettings(USER_ID, "1", NOW.minusMinutes(1))));
 
     // when
-    service.updateEnabled(USER_ID, true);
+    service.updateSettings(USER_ID, true, null);
 
     // then
     verify(repository, never()).updateEnabled(any(), any(), any());
@@ -122,7 +123,7 @@ class NotificationSettingsServiceTest {
     when(repository.findById(USER_ID)).thenReturn(Optional.empty());
 
     // when
-    Throwable thrown = catchThrowable(() -> service.isEnabled(USER_ID));
+    Throwable thrown = catchThrowable(() -> service.getSettings(USER_ID));
 
     // then
     assertThat(thrown)
@@ -131,5 +132,36 @@ class NotificationSettingsServiceTest {
             exception ->
                 assertThat(exception.getErrorCode())
                     .isEqualTo(CommonErrorCode.INTERNAL_SERVER_ERROR));
+  }
+
+  @Test
+  @DisplayName("푸시 설정만 변경할 때 기존 To-do 설정 시각과 값은 수정하지 않는다")
+  void updatesOnlyPushSetting() {
+    // given
+    when(repository.findById(USER_ID))
+        .thenReturn(Optional.of(new NotificationSettings(USER_ID, "1", NOW.minusMinutes(1))));
+    when(repository.updatePushEnabledAt(USER_ID, NOW)).thenReturn(1);
+
+    // when
+    service.updateSettings(USER_ID, null, true);
+
+    // then
+    verify(activeUserWriteLock).requireActiveUser(USER_ID);
+    verify(repository).updatePushEnabledAt(USER_ID, NOW);
+    verify(repository, never()).updateEnabled(any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("두 수신 설정을 생략하면 잘못된 요청으로 거부한다")
+  void rejectsEmptySettings() {
+    // when
+    Throwable thrown = catchThrowable(() -> service.updateSettings(USER_ID, null, null));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.INVALID_REQUEST));
   }
 }

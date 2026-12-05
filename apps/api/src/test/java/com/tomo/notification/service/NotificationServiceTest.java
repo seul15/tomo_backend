@@ -33,6 +33,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class NotificationServiceTest {
@@ -216,14 +217,23 @@ class NotificationServiceTest {
   void createsReminderWithRetention() {
     // given
     String longTitle = "학".repeat(200);
+    when(repository.saveAndFlush(any(Notification.class)))
+        .thenAnswer(
+            invocation -> {
+              Notification saved = invocation.getArgument(0);
+              ReflectionTestUtils.setField(saved, "id", ID);
+              return saved;
+            });
 
     // when
-    service.createReminder(USER_ID, TODO_ID, longTitle, NOW.minusMinutes(1), NOW);
+    Optional<Long> created =
+        service.createReminder(USER_ID, TODO_ID, longTitle, NOW.minusMinutes(1), NOW);
 
     // then
     ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
     verify(repository).saveAndFlush(captor.capture());
     Notification saved = captor.getValue();
+    assertThat(created).contains(ID);
     assertThat(saved.getTitle()).hasSizeLessThanOrEqualTo(200);
     assertThat(saved.getBody()).contains(longTitle);
     assertThat(saved.getExpiresAt()).isEqualTo(NOW.plusDays(30));
@@ -238,9 +248,10 @@ class NotificationServiceTest {
     when(repository.existsByUserIdAndTodoIdAndScheduledFor(USER_ID, TODO_ID, NOW)).thenReturn(true);
 
     // when
-    service.createReminder(USER_ID, TODO_ID, "학습", NOW, NOW);
+    Optional<Long> created = service.createReminder(USER_ID, TODO_ID, "학습", NOW, NOW);
 
     // then
+    assertThat(created).isEmpty();
     verify(repository, never()).saveAndFlush(any(Notification.class));
   }
 
@@ -254,5 +265,19 @@ class NotificationServiceTest {
         NOW.minusMinutes(2),
         NOW.minusMinutes(1),
         expiresAt);
+  }
+
+  @Test
+  @DisplayName("발송 전 이미 읽었거나 다른 사용자의 알림은 제외한다")
+  void excludesReadAndForeignNotifications() {
+    // given
+    Notification existing = notification(NOW.plusDays(30));
+    ReflectionTestUtils.setField(existing, "readAt", NOW);
+    when(repository.findById(ID)).thenReturn(Optional.of(existing));
+
+    // when & then
+    assertThat(service.isUnreadReminder(USER_ID, ID, TODO_ID, NOW.minusMinutes(2), NOW)).isFalse();
+    assertThat(service.isUnreadReminder("other-user", ID, TODO_ID, NOW.minusMinutes(2), NOW))
+        .isFalse();
   }
 }

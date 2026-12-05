@@ -182,4 +182,131 @@ class UserPersistenceTest {
         .extracting(LoginSession::getExpiresAt)
         .isEqualTo(newExpiresAt);
   }
+
+  @Test
+  @DisplayName("세션 연장 시 푸시 등록은 유지하고 최신 등록은 이전 발송 오류로 해제하지 않는다")
+  void preservesAndConditionallyClearsPushRegistration() {
+    // given
+    LocalDateTime now = LocalDateTime.of(2026, 12, 5, 10, 30);
+    User owner = userRepository.saveAndFlush(new User(now));
+    LoginSession session =
+        loginSessionRepository.saveAndFlush(new LoginSession(owner.getId(), now, now.plusDays(1)));
+    long id = session.getId();
+    String fid = "c123456789012345678901";
+    String changed = "d123456789012345678901";
+    loginSessionRepository.updatePushRegistration(id, fid, now);
+    loginSessionRepository.updateExpiresAt(id, now.plusDays(7));
+    assertThat(loginSessionRepository.findById(id).orElseThrow().getPushFid()).isEqualTo(fid);
+    loginSessionRepository.updatePushRegistration(id, changed, now.plusSeconds(1));
+
+    // when
+    int stale =
+        loginSessionRepository.clearMatchingPushRegistration(id, fid, now, now.plusSeconds(2));
+    int current =
+        loginSessionRepository.clearMatchingPushRegistration(
+            id, changed, now.plusSeconds(1), now.plusSeconds(2));
+
+    // then
+    assertThat(stale).isZero();
+    assertThat(current).isEqualTo(1);
+    assertThat(loginSessionRepository.findById(id).orElseThrow().getPushFid()).isNull();
+    assertThat(loginSessionRepository.findById(id).orElseThrow().getPushRegistrationUpdatedAt())
+        .isEqualTo(now.plusSeconds(2));
+  }
+
+  @Test
+  @DisplayName("다른 계정의 유효한 설치는 이전할 수 없고 만료된 연결만 해제한다")
+  void transfersOnlyEligibleRegistration() {
+    // given
+    LocalDateTime now = LocalDateTime.of(2026, 12, 5, 10, 30);
+    User owner = userRepository.saveAndFlush(new User(now.minusDays(1)));
+    User other = userRepository.saveAndFlush(new User(now.minusDays(1)));
+    LoginSession first =
+        loginSessionRepository.saveAndFlush(
+            new LoginSession(owner.getId(), now.minusDays(1), now.plusHours(1)));
+    LoginSession second =
+        loginSessionRepository.saveAndFlush(new LoginSession(other.getId(), now, now.plusDays(1)));
+    String fid = "c123456789012345678901";
+    loginSessionRepository.updatePushRegistration(first.getId(), fid, now.minusHours(1));
+
+    // when
+    int blocked =
+        loginSessionRepository.releaseTransferableRegistration(
+            first.getId(), fid, now.minusHours(1), now, other.getId(), second.getId(), now);
+    int expired =
+        loginSessionRepository.releaseTransferableRegistration(
+            first.getId(),
+            fid,
+            now.minusHours(1),
+            now.plusHours(1),
+            other.getId(),
+            second.getId(),
+            now.plusHours(1));
+
+    // then
+    assertThat(blocked).isZero();
+    assertThat(expired).isEqualTo(1);
+    assertThat(loginSessionRepository.findByPushFid(fid)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("같은 계정의 최신 로그인 세션만 이전 설치를 넘겨받을 수 있다")
+  void transfersToNewerSessionOfSameAccount() {
+    // given
+    LocalDateTime now = LocalDateTime.of(2026, 12, 5, 10, 30);
+    User owner = userRepository.saveAndFlush(new User(now.minusDays(1)));
+    LoginSession first =
+        loginSessionRepository.saveAndFlush(
+            new LoginSession(owner.getId(), now.minusHours(1), now.plusDays(1)));
+    LoginSession latest =
+        loginSessionRepository.saveAndFlush(new LoginSession(owner.getId(), now, now.plusDays(1)));
+    String fid = "c123456789012345678901";
+    loginSessionRepository.updatePushRegistration(first.getId(), fid, now.minusMinutes(1));
+
+    // when
+    int transferred =
+        loginSessionRepository.releaseTransferableRegistration(
+            first.getId(), fid, now.minusMinutes(1), now, owner.getId(), latest.getId(), now);
+    loginSessionRepository.updatePushRegistration(latest.getId(), fid, now);
+    int blocked =
+        loginSessionRepository.releaseTransferableRegistration(
+            latest.getId(),
+            fid,
+            now,
+            now.plusSeconds(1),
+            owner.getId(),
+            first.getId(),
+            now.plusSeconds(1));
+
+    // then
+    assertThat(transferred).isEqualTo(1);
+    assertThat(blocked).isZero();
+    assertThat(loginSessionRepository.findByPushFid(fid).orElseThrow().getId())
+        .isEqualTo(latest.getId());
+  }
+
+  @Test
+  @DisplayName("만료된 세션의 FID만 해제하고 유효한 세션 및 기존 세션 행은 유지한다")
+  void clearsExpiredRegistrationWithoutDeletingSession() {
+    // given
+    LocalDateTime now = LocalDateTime.of(2026, 12, 5, 10, 30);
+    User owner = userRepository.saveAndFlush(new User(now.minusDays(1)));
+    LoginSession expired =
+        loginSessionRepository.saveAndFlush(new LoginSession(owner.getId(), now.minusDays(1), now));
+    LoginSession active =
+        loginSessionRepository.saveAndFlush(new LoginSession(owner.getId(), now, now.plusDays(1)));
+    String fid = "c123456789012345678901";
+    String other = "C123456789012345678901";
+    loginSessionRepository.updatePushRegistration(expired.getId(), fid, now.minusMinutes(1));
+    loginSessionRepository.updatePushRegistration(active.getId(), other, now);
+
+    // when
+    loginSessionRepository.clearExpiredPushRegistrations(now, 100);
+
+    // then
+    assertThat(loginSessionRepository.findById(expired.getId()).orElseThrow().getPushFid())
+        .isNull();
+    assertThat(loginSessionRepository.findByPushFid(other).orElseThrow().getId())
+        .isEqualTo(active.getId());
+  }
 }

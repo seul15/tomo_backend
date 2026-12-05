@@ -151,22 +151,26 @@ public class NotificationService {
    * @param todoTitle 현재 To-do 제목
    * @param scheduledFor UTC 예약 시각
    * @param now UTC 생성 시각
+   * @return 새로 생성한 알림 ID. 기존 예약이면 빈 Optional
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public void createReminder(
+  public Optional<Long> createReminder(
       String userId, Long todoId, String todoTitle, LocalDateTime scheduledFor, LocalDateTime now) {
-    if (!repository.existsByUserIdAndTodoIdAndScheduledFor(userId, todoId, scheduledFor)) {
-      repository.saveAndFlush(
-          new Notification(
-              userId,
-              NotificationType.TODO_REMINDER,
-              "To-do 알림",
-              todoTitle + " 예정 시간입니다.",
-              todoId,
-              scheduledFor,
-              now,
-              now.plusDays(RETENTION_DAYS)));
+    if (repository.existsByUserIdAndTodoIdAndScheduledFor(userId, todoId, scheduledFor)) {
+      return Optional.empty();
     }
+    Notification notification =
+        repository.saveAndFlush(
+            new Notification(
+                userId,
+                NotificationType.TODO_REMINDER,
+                "To-do 알림",
+                todoTitle + " 예정 시간입니다.",
+                todoId,
+                scheduledFor,
+                now,
+                now.plusDays(RETENTION_DAYS)));
+    return Optional.of(notification.getId());
   }
 
   /**
@@ -192,5 +196,36 @@ public class NotificationService {
 
   private LocalDateTime now() {
     return LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
+  }
+
+  /**
+   * 발송 직전 본인의 미확인·미만료 예약 알림이 여전히 존재하는지 확인한다.
+   *
+   * @param userId 사용자 ID
+   * @param notificationId 알림 ID
+   * @param todoId 예약 To-do ID
+   * @param scheduledFor 예약 시각(UTC)
+   * @param now 조회 시각(UTC)
+   * @return 발송할 수 있는 동일 예약 알림이 존재하면 true
+   */
+  @Transactional(readOnly = true)
+  public boolean isUnreadReminder(
+      String userId,
+      Long notificationId,
+      Long todoId,
+      LocalDateTime scheduledFor,
+      LocalDateTime now) {
+    return repository
+        .findById(notificationId)
+        .filter(notification -> userId.equals(notification.getUserId()))
+        .filter(notification -> notification.getType() == NotificationType.TODO_REMINDER)
+        .filter(
+            notification ->
+                todoId.equals(notification.getTodoId())
+                    && scheduledFor.equals(notification.getScheduledFor()))
+        .filter(
+            notification ->
+                notification.getReadAt() == null && notification.getExpiresAt().isAfter(now))
+        .isPresent();
   }
 }

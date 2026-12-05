@@ -10,18 +10,27 @@ public interface NotificationSettingsAccessService {
   void initialize(String userId);
 
   /**
-   * 본인의 To-do 알림 수신 여부를 조회한다.
+   * 본인의 To-do 및 웹 푸시 수신 설정을 한 번에 조회한다.
    *
    * @param userId 사용자 ID
-   * @return 수신 여부
+   * @return 수신 설정
    */
-  boolean isEnabled(String userId);
+  Settings getSettings(String userId);
 
   /**
    * 본인의 수신 설정을 변경한다.
    *
    * @param userId 인증된 사용자 ID
-   * @param enabled To-do 알림 수신 여부
+   * @param enabled To-do 알림 수신 여부. null이면 유지
+   * @param pushEnabled 웹 푸시 수신 여부. null이면 유지
    */
-  void updateEnabled(String userId, boolean enabled);
+  void updateSettings(String userId, Boolean enabled, Boolean pushEnabled);
+
+  /**
+   * 사용자별 수신 설정의 불변 조회 결과.
+   *
+   * @param notificationEnabled To-do 알림 수신 여부
+   * @param pushEnabled 웹 푸시 수신 여부
+   */
+  record Settings(boolean notificationEnabled, boolean pushEnabled) {}
 }

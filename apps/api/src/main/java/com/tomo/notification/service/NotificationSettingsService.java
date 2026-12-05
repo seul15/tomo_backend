@@ -53,16 +53,32 @@ public class NotificationSettingsService implements NotificationSettingsAccessSe
   }
 
   /**
-   * 저장된 To-do 수신 설정을 조회한다.
+   * 저장된 To-do 및 웹 푸시 수신 설정을 한 번에 조회한다.
    *
    * @param userId 사용자 ID
-   * @return 수신 여부
+   * @return 수신 설정
    * @throws BusinessException 필수 설정 행이 누락된 경우
    */
   @Override
   @Transactional(readOnly = true)
-  public boolean isEnabled(String userId) {
-    return ENABLED.equals(requireSettings(userId).getTodoEnabledYn());
+  public Settings getSettings(String userId) {
+    NotificationSettings settings = requireSettings(userId);
+    return new Settings(
+        ENABLED.equals(settings.getTodoEnabledYn()), settings.getPushEnabledAt() != null);
+  }
+
+  /**
+   * 예약 시각 이전부터 웹 푸시를 허용한 상태인지 확인한다.
+   *
+   * @param userId 사용자 ID
+   * @param scheduledFor UTC 예약 시각
+   * @return 푸시 허용 상태이고 예약 이전에 활성화되었으면 true
+   * @throws BusinessException 필수 수신 설정이 누락된 경우
+   */
+  @Transactional(readOnly = true)
+  public boolean isPushEnabledForReminder(String userId, LocalDateTime scheduledFor) {
+    LocalDateTime enabledAt = requireSettings(userId).getPushEnabledAt();
+    return enabledAt != null && enabledAt.isBefore(scheduledFor);
   }
 
   /**
@@ -84,17 +100,22 @@ public class NotificationSettingsService implements NotificationSettingsAccessSe
    * 회원 잠금 아래 설정을 변경한다. 같은 값 요청은 변경 시각을 보존한다.
    *
    * @param userId 인증된 사용자 ID
-   * @param enabled 수신 여부
+   * @param enabled To-do 수신 여부. null이면 유지
+   * @param pushEnabled 웹 푸시 수신 여부. null이면 유지
    * @throws BusinessException 회원이 비활성이거나 설정 데이터가 유효하지 않은 경우
    */
   @Override
   @Transactional
-  public void updateEnabled(String userId, boolean enabled) {
+  public void updateSettings(String userId, Boolean enabled, Boolean pushEnabled) {
+    if (enabled == null && pushEnabled == null) {
+      throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
+    }
     activeUserWriteLock.requireActiveUser(userId);
     NotificationSettings settings = requireSettings(userId);
-    String next = enabled ? ENABLED : DISABLED;
+    String next = enabled == null ? settings.getTodoEnabledYn() : enabled ? ENABLED : DISABLED;
+    LocalDateTime now = now();
     if (!next.equals(settings.getTodoEnabledYn())) {
-      LocalDateTime changedAt = now();
+      LocalDateTime changedAt = now;
       // 서버 시간 오차로 실제 변경 순서가 역전되지 않도록 기존 시각을 보존한다.
       if (changedAt.isBefore(settings.getUpdatedAt())) {
         changedAt = settings.getUpdatedAt();
@@ -102,6 +123,11 @@ public class NotificationSettingsService implements NotificationSettingsAccessSe
       if (repository.updateEnabled(userId, next, changedAt) != 1) {
         throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
       }
+    }
+    if (pushEnabled != null
+        && pushEnabled != (settings.getPushEnabledAt() != null)
+        && repository.updatePushEnabledAt(userId, pushEnabled ? now : null) != 1) {
+      throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
     }
   }
 

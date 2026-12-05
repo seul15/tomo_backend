@@ -10,10 +10,12 @@ import com.tomo.user.entity.SocialProvider;
  * @param email 소셜 계정 이메일
  * @param provider 소셜 인증 제공자
  * @param notificationEnabled To-do 알림 수신 여부
+ * @param pushEnabled 웹 푸시 수신 여부
  */
 public record UserProfileResult(
     String nickname,
     String profileImageUrl,
     String email,
     SocialProvider provider,
-    boolean notificationEnabled) {}
+    boolean notificationEnabled,
+    boolean pushEnabled) {}

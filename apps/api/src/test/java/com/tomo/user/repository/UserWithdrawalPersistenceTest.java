@@ -98,8 +98,15 @@ class UserWithdrawalPersistenceTest {
     LoginSession session =
         loginSessionRepository.saveAndFlush(new LoginSession(userId, NOW, NOW.plusDays(7)));
     long sessionId = session.getId();
-    loginSessionRepository.saveAndFlush(new LoginSession(userId, NOW, NOW.plusDays(7)));
-    loginSessionRepository.saveAndFlush(new LoginSession(otherId, NOW, NOW.plusDays(7)));
+    LoginSession additionalSession =
+        loginSessionRepository.saveAndFlush(new LoginSession(userId, NOW, NOW.plusDays(7)));
+    LoginSession otherSession =
+        loginSessionRepository.saveAndFlush(new LoginSession(otherId, NOW, NOW.plusDays(7)));
+    loginSessionRepository.updatePushRegistration(session.getId(), "c123456789012345678901", NOW);
+    loginSessionRepository.updatePushRegistration(
+        additionalSession.getId(), "d123456789012345678901", NOW);
+    loginSessionRepository.updatePushRegistration(
+        otherSession.getId(), "e123456789012345678901", NOW);
     Category ownedCategory = categoryRepository.saveAndFlush(new Category(userId, "전공"));
     Category otherCategory = categoryRepository.saveAndFlush(new Category(otherId, "전공"));
     Todo todo =
@@ -245,6 +252,9 @@ class UserWithdrawalPersistenceTest {
     assertThat(userRepository.findById(otherId).orElseThrow().getAccountStatus())
         .isEqualTo(AccountStatus.ACTIVE);
     assertThat(loginSessionRepository.findByUserId(otherId)).hasSize(1);
+    assertThat(loginSessionRepository.findByPushFid("c123456789012345678901")).isEmpty();
+    assertThat(loginSessionRepository.findByPushFid("d123456789012345678901")).isEmpty();
+    assertThat(loginSessionRepository.findByPushFid("e123456789012345678901")).isPresent();
     assertThat(socialIdentityRepository.findByUserId(otherId)).isPresent();
     assertThat(userAgreementRepository.findByUserId(otherId)).hasSize(1);
     assertThat(todoRepository.existsById(otherTodo.getId())).isTrue();

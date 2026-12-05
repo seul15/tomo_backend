@@ -14,7 +14,11 @@ public class MaskingMessageConverter extends CompositeConverter<ILoggingEvent> {
 
   private static final Pattern KEY_VALUE_PATTERN =
       Pattern.compile(
-          "(?i)([\"']?\\b(?:password|passwd|secret|token|apiKey|authorization|accessToken|refreshToken)\\b[\"']?\\s*[:=]\\s*)([\"']?)([^\"'\\s,&]+)([\"']?)");
+          "(?i)([\"']?\\b(?:password|passwd|secret|token|apiKey|authorization|accessToken|refreshToken|fid|pushFid|push_fid)\\b[\"']?\\s*[:=]\\s*)([\"']?)([^\"'\\s,&]+)([\"']?)");
+
+  // MySQL의 중복 키 오류에는 충돌한 설치 ID가 그대로 포함될 수 있다.
+  private static final Pattern PUSH_DUPLICATE_PATTERN =
+      Pattern.compile("(?i)(Duplicate entry ')[^']+(' for key '[^']*uk_login_sessions_push_fid')");
 
   private static final Pattern JWT_PATTERN =
       Pattern.compile("\\beyJ[A-Za-z0-9\\-_=]+\\.[A-Za-z0-9\\-_=]+\\.[A-Za-z0-9\\-_=+/]*\\b");
@@ -41,6 +45,6 @@ public class MaskingMessageConverter extends CompositeConverter<ILoggingEvent> {
     String masked = BEARER_PATTERN.matcher(message).replaceAll("$1" + MASKED);
     masked = KEY_VALUE_PATTERN.matcher(masked).replaceAll("$1$2" + MASKED + "$4");
     masked = JWT_PATTERN.matcher(masked).replaceAll(MASKED);
-    return masked;
+    return PUSH_DUPLICATE_PATTERN.matcher(masked).replaceAll("$1" + MASKED + "$2");
   }
 }

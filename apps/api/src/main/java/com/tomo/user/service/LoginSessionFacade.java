@@ -5,6 +5,7 @@ import com.tomo.common.auth.token.AccessTokenProvider;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.user.entity.LoginSession;
 import com.tomo.user.service.model.TokenRefreshResult;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -51,6 +52,9 @@ public final class LoginSessionFacade {
    * @param refreshTokenTtl Refresh Token 및 로그인 세션 유효기간
    * @throws IllegalArgumentException 토큰 유효기간이 0 이하인 경우
    */
+  @SuppressFBWarnings(
+      value = "EI_EXPOSE_REP2",
+      justification = "Spring이 관리하는 로그인 세션 서비스를 공유 의존성으로 주입받는다.")
   public LoginSessionFacade(
       LoginSessionService loginSessionService,
       RefreshTokenService refreshTokenService,

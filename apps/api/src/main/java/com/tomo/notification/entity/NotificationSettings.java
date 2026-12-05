@@ -20,6 +20,9 @@ public class NotificationSettings {
   @Column(name = "updated_at", nullable = false)
   private LocalDateTime updatedAt;
 
+  @Column(name = "push_enabled_at")
+  private LocalDateTime pushEnabledAt;
+
   protected NotificationSettings() {}
 
   /**
@@ -45,5 +48,9 @@ public class NotificationSettings {
 
   public LocalDateTime getUpdatedAt() {
     return updatedAt;
+  }
+
+  public LocalDateTime getPushEnabledAt() {
+    return pushEnabledAt;
   }
 }

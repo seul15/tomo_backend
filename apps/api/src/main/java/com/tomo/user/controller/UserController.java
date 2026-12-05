@@ -8,16 +8,20 @@ import com.tomo.common.response.CommonResponse;
 import com.tomo.notification.service.NotificationSettingsAccessService;
 import com.tomo.user.controller.docs.UserApiDocs;
 import com.tomo.user.dto.request.NotificationSettingsUpdateRequest;
+import com.tomo.user.dto.request.PushRegistrationRequest;
 import com.tomo.user.dto.request.SignupProfileRequest;
 import com.tomo.user.dto.request.UserProfileUpdateRequest;
 import com.tomo.user.dto.request.UserWithdrawalRequest;
 import com.tomo.user.dto.response.AuthenticatedUserResponse;
+import com.tomo.user.dto.response.PushRegistrationResponse;
 import com.tomo.user.dto.response.UserProfileResponse;
 import com.tomo.user.exception.ProfileImageErrorCode;
+import com.tomo.user.service.LoginSessionService;
 import com.tomo.user.service.ProfileImageService;
 import com.tomo.user.service.UserProfileFacade;
 import com.tomo.user.service.UserSignupFacade;
 import com.tomo.user.service.UserWithdrawalFacade;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import org.slf4j.Logger;
@@ -29,6 +33,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -48,6 +53,7 @@ public class UserController implements UserApiDocs {
   private final UserSignupFacade userSignupFacade;
   private final UserWithdrawalFacade userWithdrawalFacade;
   private final NotificationSettingsAccessService notificationSettingsAccessService;
+  private final LoginSessionService loginSessionService;
 
   /**
    * 프로필 조회, 최초 회원가입 및 회원 변경 Facade를 주입받는다.
@@ -56,16 +62,20 @@ public class UserController implements UserApiDocs {
    * @param userSignupFacade 가입 완료 Facade
    * @param userWithdrawalFacade 회원 탈퇴 Facade
    * @param notificationSettingsAccessService 알림 수신 설정 계약
+   * @param loginSessionService 현재 로그인 세션의 푸시 등록 서비스
    */
+  @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
   public UserController(
       UserProfileFacade userProfileFacade,
       UserSignupFacade userSignupFacade,
       UserWithdrawalFacade userWithdrawalFacade,
-      NotificationSettingsAccessService notificationSettingsAccessService) {
+      NotificationSettingsAccessService notificationSettingsAccessService,
+      LoginSessionService loginSessionService) {
     this.userProfileFacade = userProfileFacade;
     this.userSignupFacade = userSignupFacade;
     this.userWithdrawalFacade = userWithdrawalFacade;
     this.notificationSettingsAccessService = notificationSettingsAccessService;
+    this.loginSessionService = loginSessionService;
   }
 
   /**
@@ -109,15 +119,21 @@ public class UserController implements UserApiDocs {
    * 현재 인증된 사용자의 계정 및 프로필을 조회한다.
    *
    * @param userId 인증된 사용자 ID
+   * @param authentication 검증된 로그인 세션 정보
    * @param request HTTP 요청
    * @return 프로필 조회 응답
    */
   @Override
   @GetMapping(value = "/me", produces = MediaType.APPLICATION_JSON_VALUE)
   public CommonResponse<UserProfileResponse> getMyProfile(
-      @AuthenticationPrincipal String userId, HttpServletRequest request) {
-
-    UserProfileResponse response = UserProfileResponse.from(userProfileFacade.getMyProfile(userId));
+      @AuthenticationPrincipal String userId,
+      Authentication authentication,
+      HttpServletRequest request) {
+    AccessTokenClaims claims = requireClaims(userId, authentication);
+    UserProfileResponse response =
+        UserProfileResponse.from(
+            userProfileFacade.getMyProfile(userId),
+            loginSessionService.getPushRegistrationVersion(userId, claims.loginSessionId()));
 
     LOG.debug("본인 프로필 조회 완료");
 
@@ -150,7 +166,7 @@ public class UserController implements UserApiDocs {
   }
 
   /**
-   * 본인의 To-do 알림 수신 설정을 변경한다.
+   * 본인의 To-do 및 웹 푸시 수신 설정을 변경한다.
    *
    * @param userId 인증된 사용자 ID
    * @param body 수신 설정 변경 요청
@@ -170,7 +186,8 @@ public class UserController implements UserApiDocs {
     if (body == null) {
       throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
     }
-    notificationSettingsAccessService.updateEnabled(userId, body.notificationEnabled());
+    notificationSettingsAccessService.updateSettings(
+        userId, body.notificationEnabled(), body.pushEnabled());
     return CommonResponse.successWithoutData(request.getRequestId());
   }
 
@@ -194,12 +211,7 @@ public class UserController implements UserApiDocs {
       Authentication authentication,
       @RequestBody UserWithdrawalRequest body,
       HttpServletRequest request) {
-    if (authentication == null
-        || !(authentication.getDetails() instanceof AccessTokenClaims claims)
-        || userId == null
-        || !userId.equals(claims.userId())) {
-      throw new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN);
-    }
+    AccessTokenClaims claims = requireClaims(userId, authentication);
     if (body == null
         || body.authorizationCode() == null
         || body.authorizationCode().isBlank()
@@ -227,5 +239,46 @@ public class UserController implements UserApiDocs {
     } catch (IOException exception) {
       throw new BusinessException(ProfileImageErrorCode.INVALID_IMAGE_FILE);
     }
+  }
+
+  /**
+   * 현재 로그인 세션의 푸시 등록을 생성·갱신·해제한다.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param authentication 검증된 로그인 세션 정보
+   * @param body 등록 변경 요청
+   * @param request 요청 식별자용 HTTP 요청
+   * @return 다음 변경 요청에 사용할 서버 등록 버전
+   * @throws BusinessException 인증, 입력값 또는 등록 버전이 유효하지 않은 경우
+   */
+  @Override
+  @PutMapping(
+      value = "/me/push-registration",
+      consumes = MediaType.APPLICATION_JSON_VALUE,
+      produces = MediaType.APPLICATION_JSON_VALUE)
+  public CommonResponse<PushRegistrationResponse> updatePushRegistration(
+      @AuthenticationPrincipal String userId,
+      Authentication authentication,
+      @RequestBody PushRegistrationRequest body,
+      HttpServletRequest request) {
+    AccessTokenClaims claims = requireClaims(userId, authentication);
+    if (body == null) {
+      throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
+    }
+    String version =
+        loginSessionService.updatePushRegistration(
+            userId, claims.loginSessionId(), body.fid(), body.expectedVersion());
+    return CommonResponse.success(new PushRegistrationResponse(version), request.getRequestId());
+  }
+
+  // Access JWT에 포함된 세션 정보를 프로필·등록·탈퇴에서 공통 사용한다.
+  private static AccessTokenClaims requireClaims(String userId, Authentication authentication) {
+    if (authentication == null
+        || !(authentication.getDetails() instanceof AccessTokenClaims claims)
+        || userId == null
+        || !userId.equals(claims.userId())) {
+      throw new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN);
+    }
+    return claims;
   }
 }

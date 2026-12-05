@@ -9,18 +9,16 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.io.IOException;
 
 /**
- * To-do 알림 수신 설정 변경 요청.
+ * 사용자별 알림 수신 설정 변경 요청. 생략한 설정은 기존 값을 유지한다.
  *
- * @param notificationEnabled To-do 알림 수신 여부
+ * @param notificationEnabled To-do 알림 수신 여부. 생략하면 null
+ * @param pushEnabled 브라우저 푸시 수신 여부. 생략하면 null
  */
-@Schema(description = "To-do 알림 수신 설정 변경 요청")
+@Schema(description = "알림 수신 설정 변경 요청. 두 필드 중 하나 이상 필수")
 @JsonDeserialize(using = NotificationSettingsUpdateRequest.Deserializer.class)
 public record NotificationSettingsUpdateRequest(
-    @Schema(
-            description = "To-do 알림 수신 여부. 필수 시스템 알림은 변경하지 않음",
-            example = "true",
-            requiredMode = Schema.RequiredMode.REQUIRED)
-        boolean notificationEnabled) {
+    @Schema(description = "To-do 알림 수신 여부. 생략하면 유지", example = "true") Boolean notificationEnabled,
+    @Schema(description = "계정의 브라우저 푸시 수신 여부. 생략하면 유지", example = "false") Boolean pushEnabled) {
   /** 문자열·숫자 Boolean 변환 및 중복·미지원 필드 입력을 차단한다. */
   static final class Deserializer extends StdDeserializer<NotificationSettingsUpdateRequest> {
     private static final long serialVersionUID = 1L;
@@ -31,7 +29,7 @@ public record NotificationSettingsUpdateRequest(
     }
 
     /**
-     * 정확히 하나의 필수 Boolean 필드가 있는 JSON 객체를 읽는다.
+     * 하나 이상의 설정 Boolean이 포함된 JSON 객체를 읽는다.
      *
      * @param parser JSON 파서
      * @param context 역직렬화 컨텍스트
@@ -41,22 +39,35 @@ public record NotificationSettingsUpdateRequest(
     @Override
     public NotificationSettingsUpdateRequest deserialize(
         JsonParser parser, DeserializationContext context) throws IOException {
-      if (!parser.isExpectedStartObjectToken()
-          || parser.nextToken() != JsonToken.FIELD_NAME
-          || !"notificationEnabled".equals(parser.currentName())) {
+      if (!parser.isExpectedStartObjectToken()) {
         return context.reportInputMismatch(
-            NotificationSettingsUpdateRequest.class, "notificationEnabled가 필수입니다.");
+            NotificationSettingsUpdateRequest.class, "JSON 객체가 필요합니다.");
       }
-      JsonToken value = parser.nextToken();
-      if (value != JsonToken.VALUE_TRUE && value != JsonToken.VALUE_FALSE) {
+      Boolean notificationEnabled = null;
+      Boolean pushEnabled = null;
+      while (parser.nextToken() == JsonToken.FIELD_NAME) {
+        String name = parser.currentName();
+        JsonToken token = parser.nextToken();
+        if (token != JsonToken.VALUE_TRUE && token != JsonToken.VALUE_FALSE) {
+          return context.reportInputMismatch(
+              NotificationSettingsUpdateRequest.class, "수신 설정은 Boolean이어야 합니다.");
+        }
+        boolean enabled = token == JsonToken.VALUE_TRUE;
+        if ("notificationEnabled".equals(name) && notificationEnabled == null) {
+          notificationEnabled = enabled;
+        } else if ("pushEnabled".equals(name) && pushEnabled == null) {
+          pushEnabled = enabled;
+        } else {
+          return context.reportInputMismatch(
+              NotificationSettingsUpdateRequest.class, "중복 또는 지원하지 않는 요청 필드입니다.");
+        }
+      }
+      if (parser.currentToken() != JsonToken.END_OBJECT
+          || (notificationEnabled == null && pushEnabled == null)) {
         return context.reportInputMismatch(
-            NotificationSettingsUpdateRequest.class, "notificationEnabled는 Boolean이어야 합니다.");
+            NotificationSettingsUpdateRequest.class, "하나 이상의 수신 설정이 필요합니다.");
       }
-      if (parser.nextToken() != JsonToken.END_OBJECT) {
-        return context.reportInputMismatch(
-            NotificationSettingsUpdateRequest.class, "중복 또는 지원하지 않는 요청 필드입니다.");
-      }
-      return new NotificationSettingsUpdateRequest(value == JsonToken.VALUE_TRUE);
+      return new NotificationSettingsUpdateRequest(notificationEnabled, pushEnabled);
     }
   }
 }

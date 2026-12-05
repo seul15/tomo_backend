@@ -71,4 +71,99 @@ public interface LoginSessionRepository extends JpaRepository<LoginSession, Long
   @Query("update LoginSession s set s.expiresAt = :expiresAt where s.id = :sessionId")
   int updateExpiresAt(
       @Param("sessionId") Long sessionId, @Param("expiresAt") LocalDateTime expiresAt);
+
+  /**
+   * 동일 Firebase 설치에 연결된 세션을 조회한다. UNIQUE 제약의 최종 검증은 DB가 수행한다.
+   *
+   * @param pushFid Firebase 설치 ID
+   * @return 기존 연결 세션
+   */
+  Optional<LoginSession> findByPushFid(String pushFid);
+
+  /**
+   * 사용자의 만료되지 않은 등록 세션을 조회한다.
+   *
+   * @param userId 사용자 ID
+   * @param now UTC 기준 시각
+   * @return 유효한 등록 세션
+   */
+  List<LoginSession> findByUserIdAndExpiresAtAfterAndPushFidIsNotNullOrderByIdAsc(
+      String userId, LocalDateTime now);
+
+  /**
+   * 잠금 조회한 현재 세션의 등록 상태와 서버 버전을 저장한다.
+   *
+   * @param sessionId 로그인 세션 ID
+   * @param fid 설치 ID 또는 해제(null)
+   * @param updatedAt 서버 등록 버전
+   * @return 변경 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "update LoginSession s set s.pushFid = :fid, s.pushRegistrationUpdatedAt = :updatedAt where s.id = :sessionId")
+  int updatePushRegistration(
+      @Param("sessionId") long sessionId,
+      @Param("fid") String fid,
+      @Param("updatedAt") LocalDateTime updatedAt);
+
+  /**
+   * 발송했던 등록 스냅샷과 일치할 때만 무효 등록을 해제한다.
+   *
+   * @param sessionId 로그인 세션 ID
+   * @param fid 발송했던 설치 ID
+   * @param previousVersion 발송했던 등록 버전
+   * @param nextVersion 해제 후 등록 버전
+   * @return 변경 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "update LoginSession s set s.pushFid = null, s.pushRegistrationUpdatedAt = :nextVersion "
+          + "where s.id = :sessionId and s.pushFid = :fid and s.pushRegistrationUpdatedAt = :previousVersion")
+  int clearMatchingPushRegistration(
+      @Param("sessionId") long sessionId,
+      @Param("fid") String fid,
+      @Param("previousVersion") LocalDateTime previousVersion,
+      @Param("nextVersion") LocalDateTime nextVersion);
+
+  /**
+   * 동일 설치의 이전 연결을 해제한다. 다른 계정은 만료된 세션인 경우에만 해제한다.
+   *
+   * @param linkedId 이전 연결 세션 ID
+   * @param fid 기존 Firebase 설치 ID
+   * @param previousVersion 기존 등록 버전
+   * @param nextVersion 해제 후 서버 버전
+   * @param userId 현재 사용자 ID
+   * @param sessionId 현재 세션 ID
+   * @param now UTC 만료 기준
+   * @return 해제 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "update LoginSession s set s.pushFid = null, s.pushRegistrationUpdatedAt = :nextVersion "
+          + "where s.id = :linkedId and s.pushFid = :fid and s.pushRegistrationUpdatedAt = :previousVersion "
+          + "and (s.expiresAt <= :now or (s.userId = :userId and s.id < :sessionId))")
+  int releaseTransferableRegistration(
+      @Param("linkedId") long linkedId,
+      @Param("fid") String fid,
+      @Param("previousVersion") LocalDateTime previousVersion,
+      @Param("nextVersion") LocalDateTime nextVersion,
+      @Param("userId") String userId,
+      @Param("sessionId") long sessionId,
+      @Param("now") LocalDateTime now);
+
+  /**
+   * 만료 세션의 등록 정보만 제한된 단위로 해제한다. 세션 자체는 삭제하지 않는다.
+   *
+   * @param now UTC 만료 기준
+   * @param limit 최대 해제 건수
+   * @return 변경 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      value =
+          "update login_sessions set push_fid = null, push_registration_updated_at = "
+              + "greatest(:now, timestampadd(MICROSECOND, 1, push_registration_updated_at)) "
+              + "where expires_at <= :now and push_fid is not null order by login_session_id limit :limit",
+      nativeQuery = true)
+  int clearExpiredPushRegistrations(@Param("now") LocalDateTime now, @Param("limit") int limit);
 }

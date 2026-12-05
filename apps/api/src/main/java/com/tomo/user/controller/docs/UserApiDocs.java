@@ -4,10 +4,12 @@ import com.tomo.common.openapi.OpenApiConfig;
 import com.tomo.common.response.CommonResponse;
 import com.tomo.common.response.ErrorResponse;
 import com.tomo.user.dto.request.NotificationSettingsUpdateRequest;
+import com.tomo.user.dto.request.PushRegistrationRequest;
 import com.tomo.user.dto.request.SignupProfileRequest;
 import com.tomo.user.dto.request.UserProfileUpdateRequest;
 import com.tomo.user.dto.request.UserWithdrawalRequest;
 import com.tomo.user.dto.response.AuthenticatedUserResponse;
+import com.tomo.user.dto.response.PushRegistrationResponse;
 import com.tomo.user.dto.response.UserProfileResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -398,6 +400,7 @@ public interface UserApiDocs {
    * 인증된 사용자의 프로필을 조회한다.
    *
    * @param userId 인증된 사용자 ID
+   * @param authentication 검증된 로그인 세션 정보
    * @param request HTTP 요청
    * @return 내 계정 및 프로필 정보
    */
@@ -427,6 +430,8 @@ public interface UserApiDocs {
                                 - `email`: 소셜 계정에 저장된 이메일입니다.
                                 - `provider`: `GOOGLE` 또는 `KAKAO`입니다.
                                 - `notificationEnabled`: 현재 To-do 알림 수신 설정입니다. 시스템 알림에는 적용하지 않습니다.
+                                - `pushEnabled`: 계정의 브라우저 푸시 수신 설정입니다. 기본 false입니다.
+                                - `pushRegistrationVersion`: 현재 로그인 세션의 등록 변경 버전입니다. 변경 이력이 없으면 null이며 프론트에서 임의로 생성하지 않습니다.
                                 - `profileImageUrl`과 `email`은 null일 수 있습니다.
                                 - 응답에는 사용자 ID와 로그인 토큰이 포함되지 않습니다.
 
@@ -463,7 +468,9 @@ public interface UserApiDocs {
                                                               "profileImageUrl": null,
                                                               "email": "test@google.com",
                                                               "provider": "GOOGLE",
-                                                              "notificationEnabled": true
+                                                              "notificationEnabled": true,
+                                                              "pushEnabled": false,
+                                                              "pushRegistrationVersion": null
                                                             },
                                                             "meta": {
                                                               "requestId": "example-request-id",
@@ -566,6 +573,7 @@ public interface UserApiDocs {
   })
   CommonResponse<UserProfileResponse> getMyProfile(
       @Parameter(hidden = true) String userId,
+      @Parameter(hidden = true) Authentication authentication,
       @Parameter(hidden = true) HttpServletRequest request);
 
   /**
@@ -1162,7 +1170,7 @@ public interface UserApiDocs {
       @Parameter(hidden = true) HttpServletRequest request);
 
   /**
-   * 본인의 To-do 알림 수신 설정을 변경한다.
+   * 본인의 To-do 및 브라우저 푸시 수신 설정을 변경한다.
    *
    * @param userId 인증된 사용자 ID
    * @param body 수신 설정 요청
@@ -1176,10 +1184,14 @@ public interface UserApiDocs {
           ### 요청 방법
           - `PATCH /api/v1/users/me/notification-settings`, Access Token 인증 필수.
           - Content-Type: application/json. 요청 예시: `{"notificationEnabled":false}`.
-          - notificationEnabled는 필수 JSON Boolean입니다. null·문자열·숫자·중복 키·미지원 필드는 거부합니다.
+          - notificationEnabled와 pushEnabled 중 하나 이상을 JSON Boolean으로 전달합니다. 생략한 필드는 유지하며, null·문자열·숫자·중복 키·미지원 필드·빈 객체는 거부합니다.
 
           ### 처리 기준
-          - 신규 가입자는 기본 true이며 본인의 To-do 알림 수신 여부만 변경합니다.
+          - 신규 가입자의 To-do 수신 설정은 true, 브라우저 푸시 수신 설정은 false입니다.
+          - 푸시는 계정 단위이며, 브라우저 권한을 허용하고 등록한 모든 유효한 로그인 세션에 적용됩니다.
+          - 푸시 설정만 변경하면 기존 To-do 수신 설정 변경 시각은 보존합니다.
+          - 푸시를 활성화해도 이전 예약을 소급 발송하지 않습니다. 비활성화해도 기존 알림은 삭제하지 않습니다.
+          - 알림 권한 요청과 FCM 등록은 프론트에서 별도로 진행해야 합니다.
           - 필수 시스템 알림 및 이미 생성된 알림은 변경하지 않습니다.
           - false에서 true로 전환해도 지난 예약은 소급하여 생성하지 않습니다.
           - 동일 설정 반복 요청도 200을 반환하며 수정 시각을 보존합니다.
@@ -1308,5 +1320,148 @@ public interface UserApiDocs {
   CommonResponse<Void> updateNotificationSettings(
       @Parameter(hidden = true) String userId,
       NotificationSettingsUpdateRequest body,
+      @Parameter(hidden = true) HttpServletRequest request);
+
+  /**
+   * 현재 로그인 세션의 브라우저 푸시 등록을 변경한다.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param authentication JWT에서 검증한 세션 정보
+   * @param body 등록 변경 요청
+   * @param request HTTP 요청
+   * @return 다음 변경 요청의 서버 버전
+   */
+  @Operation(
+      summary = "브라우저 푸시 등록·갱신·해제",
+      description =
+          """
+      ### 요청 방법
+      - `PUT /api/v1/users/me/push-registration`, Access Token 인증 필수, Content-Type: application/json.
+      - 프론트에서 브라우저 권한을 허용하고 Firebase `register()` 및 `onRegistered()`로 얻은 FID를 전달합니다.
+      - `fid`와 `expectedVersion`은 모두 필수 필드입니다. 등록 해제는 fid에 null을 전달합니다.
+      - 최초 등록: `{"fid":"c123456789012345678901","expectedVersion":null}`.
+      - 등록 해제: `{"fid":null,"expectedVersion":"2026-12-05T14:30:00.000001Z"}`.
+      - 버전은 GET /api/v1/users/me 또는 이 API 응답에서 받은 값을 그대로 사용합니다.
+      - 누락·중복·미지원 필드, 문자열이 아닌 값 및 잘못된 FID 형식은 거부합니다.
+
+      ### 처리 기준
+      - 등록은 현재 인증된 로그인 세션에만 연결되며 계정 ID·세션 ID는 본문으로 받지 않습니다.
+      - 같은 상태 재전송은 최신 상태를 덮어쓰지 않습니다. 최신 버전의 동일 FID 재등록은 갱신 시각을 기록합니다.
+      - 등록 정보가 이미 갱신된 경우 409를 반환합니다. 프로필을 다시 조회하고 현재 브라우저 권한 및 세션을 확인하세요.
+      - 등록 쓰기 요청은 세션별 1초 간격으로 제한합니다. 등록 해제는 즉시 허용합니다.
+      - 다른 활성 계정에 연결된 FID는 가져올 수 없습니다. 이전 계정 로그아웃 또는 Firebase 설치 초기화 후 재등록하세요.
+      - 계정 푸시 OFF일 때도 등록 정보를 유지할 수 있지만 실제 발송하지 않습니다.
+      - 로그아웃·탈퇴·세션 만료 시 발송 대상에서 제외합니다. Access Token 재발급은 등록을 유지합니다.
+      - FCM 발송을 이미 요청한 메시지는 이후 변경에 따른 완전한 취소를 보장하지 않습니다.
+
+      ### 오류
+      - 400 INVALID_REQUEST: 형식이 잘못된 요청.
+      - 401 INVALID_ACCESS_TOKEN: 유효하지 않은 로그인 세션.
+      - 409 CONCURRENT_REQUEST_CONFLICT: 이전 버전 또는 연속 등록 변경 요청.
+      - 409 RESOURCE_CONFLICT: 다른 세션의 설치 등록과 충돌.
+      - 415 INVALID_REQUEST: 지원하지 않는 Content-Type.
+      - 500 INTERNAL_SERVER_ERROR: 서버 내부 오류.
+      """,
+      security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "등록 상태 변경 성공",
+        useReturnTypeSchema = true,
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                examples = {
+                  @ExampleObject(
+                      name = "등록",
+                      value =
+                          """
+              {"success":true,"data":{"version":"2026-12-05T14:30:00.000001Z"},"meta":{"requestId":"example-request-id","timestamp":"2026-12-05T14:30:00Z"}}
+              """),
+                  @ExampleObject(
+                      name = "변경 이력 없는 해제",
+                      value =
+                          """
+              {"success":true,"data":{"version":null},"meta":{"requestId":"example-request-id","timestamp":"2026-12-05T14:30:00Z"}}
+              """)
+                })),
+    @ApiResponse(
+        responseCode = "400",
+        description = "INVALID_REQUEST",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+            {"success":false,"error":{"code":"INVALID_REQUEST","message":"요청 필드 또는 도메인 검증 조건이 올바르지 않습니다."},"meta":{"requestId":"example-request-id","timestamp":"2026-12-05T14:30:00Z"}}
+            """))),
+    @ApiResponse(
+        responseCode = "401",
+        description = "INVALID_ACCESS_TOKEN",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+            {"success":false,"error":{"code":"INVALID_ACCESS_TOKEN","message":"accessToken이 없거나 형식이 올바르지 않거나 만료·폐기되었습니다."},"meta":{"requestId":"example-request-id","timestamp":"2026-12-05T14:30:00Z"}}
+            """))),
+    @ApiResponse(
+        responseCode = "409",
+        description = "등록 상태 또는 동시 요청 충돌",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "등록 버전 충돌",
+                      value =
+                          """
+              {"success":false,"error":{"code":"CONCURRENT_REQUEST_CONFLICT","message":"동일한 리소스에 대한 요청이 동시에 처리되어 충돌이 발생했습니다."},"meta":{"requestId":"example-request-id","timestamp":"2026-12-05T14:30:00Z"}}
+              """),
+                  @ExampleObject(
+                      name = "설치 등록 충돌",
+                      value =
+                          """
+              {"success":false,"error":{"code":"RESOURCE_CONFLICT","message":"현재 리소스 상태와 요청이 충돌합니다."},"meta":{"requestId":"example-request-id","timestamp":"2026-12-05T14:30:00Z"}}
+              """)
+                })),
+    @ApiResponse(
+        responseCode = "415",
+        description = "INVALID_REQUEST",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+            {"success":false,"error":{"code":"INVALID_REQUEST","message":"요청 필드 또는 도메인 검증 조건이 올바르지 않습니다."},"meta":{"requestId":"example-request-id","timestamp":"2026-12-05T14:30:00Z"}}
+            """))),
+    @ApiResponse(
+        responseCode = "500",
+        description = "INTERNAL_SERVER_ERROR",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+            {"success":false,"error":{"code":"INTERNAL_SERVER_ERROR","message":"서버 처리 중 오류가 발생했습니다."},"meta":{"requestId":"example-request-id","timestamp":"2026-12-05T14:30:00Z"}}
+            """)))
+  })
+  CommonResponse<PushRegistrationResponse> updatePushRegistration(
+      @Parameter(hidden = true) String userId,
+      @Parameter(hidden = true) Authentication authentication,
+      PushRegistrationRequest body,
       @Parameter(hidden = true) HttpServletRequest request);
 }

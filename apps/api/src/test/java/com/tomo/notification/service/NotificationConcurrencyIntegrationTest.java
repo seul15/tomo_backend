@@ -9,6 +9,7 @@ import com.tomo.notification.entity.NotificationSettings;
 import com.tomo.notification.entity.NotificationType;
 import com.tomo.notification.repository.NotificationRepository;
 import com.tomo.notification.repository.NotificationSettingsRepository;
+import com.tomo.notification.service.NotificationFacade.PushRequest;
 import com.tomo.todo.entity.Todo;
 import com.tomo.todo.entity.TodoPriority;
 import com.tomo.todo.repository.TodoRepository;
@@ -24,6 +25,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -171,7 +173,7 @@ class NotificationConcurrencyIntegrationTest {
   void settingChangeWinsBeforeReminder() throws Exception {
     // when
     runWithLockedUser(
-        () -> settingsService.updateEnabled(userId, false),
+        () -> settingsService.updateSettings(userId, false, null),
         () -> notificationFacade.createReminder(candidate));
 
     // then
@@ -293,5 +295,35 @@ class NotificationConcurrencyIntegrationTest {
     Clock clock() {
       return CLOCK;
     }
+  }
+
+  @Test
+  @DisplayName("실제 MySQL에서 신규 알림 한 건만 푸시 작업을 생성하고 롤백된 알림은 남기지 않는다")
+  void returnsPushOnlyForNewCommittedReminder() {
+    // given
+    transactionTemplate.executeWithoutResult(
+        status -> settingsRepository.updatePushEnabledAt(userId, NOW.minusHours(2)));
+    transactionTemplate.executeWithoutResult(
+        status -> {
+          assertThat(notificationFacade.createReminder(candidate)).isPresent();
+          status.setRollbackOnly();
+        });
+    assertThat(
+            notificationRepository
+                .findNotifications(userId, null, null, NOW, PageRequest.of(0, 20))
+                .getTotalElements())
+        .isZero();
+
+    // when
+    Optional<PushRequest> first = notificationFacade.createReminder(candidate);
+    Optional<PushRequest> duplicate = notificationFacade.createReminder(candidate);
+
+    // then
+    assertThat(first).isPresent();
+    assertThat(duplicate).isEmpty();
+    assertThat(notificationRepository.findById(first.orElseThrow().notificationId())).isPresent();
+    assertThat(notificationFacade.isPushEligible(first.orElseThrow())).isTrue();
+    notificationService.markRead(userId, first.orElseThrow().notificationId());
+    assertThat(notificationFacade.isPushEligible(first.orElseThrow())).isFalse();
   }
 }

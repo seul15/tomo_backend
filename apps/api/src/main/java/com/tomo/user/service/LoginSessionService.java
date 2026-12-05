@@ -2,25 +2,35 @@ package com.tomo.user.service;
 
 import com.tomo.common.auth.exception.AuthErrorCode;
 import com.tomo.common.auth.session.AccessSessionValidator;
+import com.tomo.common.auth.session.PushRegistrationAccessService;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
+import com.tomo.common.exception.ErrorCode;
 import com.tomo.user.entity.AccountStatus;
 import com.tomo.user.entity.LoginSession;
 import com.tomo.user.entity.User;
+import com.tomo.user.exception.MySqlDuplicateKeyDetector;
 import com.tomo.user.repository.LoginSessionRepository;
 import com.tomo.user.repository.UserRepository;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Objects;
+import java.util.regex.Pattern;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Access 인증과 로그인 세션 잠금 조회·만료 연장·무효화를 담당한다. */
 @Service
-public class LoginSessionService implements AccessSessionValidator {
+public class LoginSessionService implements AccessSessionValidator, PushRegistrationAccessService {
+  private static final Pattern FID_PATTERN = Pattern.compile("[A-Za-z0-9_-]{22}");
   private final UserRepository userRepository;
   private final LoginSessionRepository loginSessionRepository;
   private final Clock clock;
@@ -56,22 +66,13 @@ public class LoginSessionService implements AccessSessionValidator {
       return false;
     }
 
-    boolean activeUser =
-        userRepository
-            .findById(userId)
-            .filter(user -> user.getAccountStatus() == AccountStatus.ACTIVE)
-            .isPresent();
-
-    if (!activeUser) {
+    if (!isActiveUser(userId)) {
       return false;
     }
 
-    LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
-
     return loginSessionRepository
         .findById(sessionId)
-        .filter(session -> userId.equals(session.getUserId()))
-        .filter(session -> session.getExpiresAt().isAfter(now))
+        .filter(session -> isOwnedUnexpired(session, userId))
         .isPresent();
   }
 
@@ -94,12 +95,7 @@ public class LoginSessionService implements AccessSessionValidator {
             .findByIdForUpdate(sessionId)
             .orElseThrow(() -> new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN));
 
-    if (!userId.equals(session.getUserId())) {
-      throw new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN);
-    }
-
-    LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
-    if (!session.getExpiresAt().isAfter(now)) {
+    if (!isOwnedUnexpired(session, userId)) {
       throw new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN);
     }
 
@@ -198,14 +194,7 @@ public class LoginSessionService implements AccessSessionValidator {
       throw new IllegalArgumentException("유효한 로그인 세션 정보가 필요합니다.");
     }
 
-    User user =
-        userRepository
-            .findByIdForUpdate(userId)
-            .orElseThrow(() -> new BusinessException(AuthErrorCode.SOCIAL_LOGIN_FORBIDDEN));
-
-    if (user.getAccountStatus() != AccountStatus.ACTIVE) {
-      throw new BusinessException(AuthErrorCode.SOCIAL_LOGIN_FORBIDDEN);
-    }
+    lockActiveUser(userId, AuthErrorCode.SOCIAL_LOGIN_FORBIDDEN);
 
     return loginSessionRepository.saveAndFlush(new LoginSession(userId, now, expiresAt));
   }
@@ -244,4 +233,192 @@ public class LoginSessionService implements AccessSessionValidator {
    * @param expiresAt 삭제 전 만료 시각(UTC)
    */
   public record DeletedSession(long id, LocalDateTime expiresAt) {}
+
+  /**
+   * 현재 유효한 세션의 푸시 등록 버전을 조회한다. FID 자체는 응답하지 않는다.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param sessionId JWT에 포함된 세션 ID
+   * @return 마지막 등록 변경의 서버 버전, 변경 이력이 없으면 null
+   * @throws BusinessException 세션이 없거나 소유권·만료 조건이 유효하지 않은 경우
+   */
+  @Transactional(readOnly = true)
+  public String getPushRegistrationVersion(String userId, long sessionId) {
+    if (userId == null || userId.isBlank() || sessionId <= 0) {
+      throw new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN);
+    }
+    LoginSession session =
+        loginSessionRepository
+            .findById(sessionId)
+            .filter(value -> isOwnedUnexpired(value, userId))
+            .orElseThrow(() -> new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN));
+    return registrationVersion(session.getPushRegistrationUpdatedAt());
+  }
+
+  /**
+   * 사용자와 현재 세션을 순서대로 잠근 후 브라우저 등록을 변경한다. 같은 계정의 더 새로운 로그인 세션만 이전 등록을 넘겨받을 수 있다. 활성 상태인 다른 계정의 연결은
+   * 절대 덮어쓰지 않는다.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param sessionId JWT의 로그인 세션 ID
+   * @param fid 설치 ID 또는 해제(null)
+   * @param expectedVersion 마지막으로 응답받은 서버 버전
+   * @return 변경 이후의 서버 버전
+   * @throws BusinessException 인증, 입력 형식, 등록 버전 또는 설치 소유권 충돌
+   */
+  @Transactional
+  public String updatePushRegistration(
+      String userId, long sessionId, String fid, String expectedVersion) {
+    if (userId == null || userId.isBlank() || sessionId <= 0) {
+      throw new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN);
+    }
+    if ((fid != null && !FID_PATTERN.matcher(fid).matches())
+        || !validRegistrationVersion(expectedVersion)) {
+      throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
+    }
+    lockActiveUser(userId, AuthErrorCode.INVALID_ACCESS_TOKEN);
+    LoginSession session = requireOwnedSession(userId, sessionId);
+    LocalDateTime previous = session.getPushRegistrationUpdatedAt();
+    String currentVersion = registrationVersion(previous);
+    boolean same = Objects.equals(fid, session.getPushFid());
+    if (!Objects.equals(expectedVersion, currentVersion)) {
+      // 응답 유실 뒤 같은 상태로 재전송한 경우에는 최신 상태를 변경하지 않는다.
+      if (same) {
+        return currentVersion;
+      }
+      throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
+    }
+    LocalDateTime now = now();
+    if (same && (fid == null || (previous != null && now.isBefore(previous.plusSeconds(1))))) {
+      return currentVersion;
+    }
+    // 연속 등록 갱신은 짧게 제한하지만 등록 해제는 즉시 허용한다.
+    if (fid != null && previous != null && now.isBefore(previous.plusSeconds(1))) {
+      throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
+    }
+    try {
+      if (fid != null && !same) {
+        LoginSession linked = loginSessionRepository.findByPushFid(fid).orElse(null);
+        if (linked != null && linked.getId() != sessionId) {
+          if (loginSessionRepository.releaseTransferableRegistration(
+                  linked.getId(),
+                  fid,
+                  linked.getPushRegistrationUpdatedAt(),
+                  nextRegistrationVersion(linked.getPushRegistrationUpdatedAt(), now),
+                  userId,
+                  sessionId,
+                  now)
+              != 1) {
+            throw new BusinessException(CommonErrorCode.RESOURCE_CONFLICT);
+          }
+        }
+      }
+      LocalDateTime nextVersion = nextRegistrationVersion(previous, now);
+      if (loginSessionRepository.updatePushRegistration(sessionId, fid, nextVersion) != 1) {
+        throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
+      }
+      return registrationVersion(nextVersion);
+    } catch (DataIntegrityViolationException exception) {
+      // 동시 등록으로 UNIQUE가 충돌할 수 있다. SQL 오류 원문에 포함된 FID를 전파하지 않는다.
+      if (MySqlDuplicateKeyDetector.isDuplicateKey(exception)) {
+        throw new BusinessException(CommonErrorCode.RESOURCE_CONFLICT);
+      }
+      throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
+    }
+  }
+
+  /**
+   * 활성 계정과 유효한 세션에 연결된 설치만 불변 발송 대상으로 반환한다.
+   *
+   * @param userId 사용자 ID
+   * @return 발송 대상 등록 정보
+   */
+  @Override
+  @Transactional(readOnly = true)
+  public List<Registration> findActiveRegistrations(String userId) {
+    if (!isActiveUser(userId)) {
+      return List.of();
+    }
+    return loginSessionRepository
+        .findByUserIdAndExpiresAtAfterAndPushFidIsNotNullOrderByIdAsc(userId, now())
+        .stream()
+        .map(
+            session ->
+                new Registration(
+                    session.getId(), session.getPushFid(), session.getPushRegistrationUpdatedAt()))
+        .toList();
+  }
+
+  /**
+   * 발송 당시 등록과 현재 세션의 등록이 정확히 일치하는 경우에만 해제한다.
+   *
+   * @param registration 무효화된 발송 대상의 스냅샷
+   */
+  @Override
+  @Transactional
+  public void clearInvalidRegistration(Registration registration) {
+    loginSessionRepository.clearMatchingPushRegistration(
+        registration.sessionId(),
+        registration.fid(),
+        registration.updatedAt(),
+        nextRegistrationVersion(registration.updatedAt(), now()));
+  }
+
+  /**
+   * 만료 세션의 푸시 등록을 해제한다. 기존 로그인 세션 정책은 변경하지 않는다.
+   *
+   * @param limit 최대 해제 건수
+   * @return 해제 건수
+   * @throws IllegalArgumentException 배치 크기가 유효하지 않은 경우
+   */
+  @Override
+  @Transactional
+  public int clearExpiredRegistrations(int limit) {
+    if (limit <= 0) {
+      throw new IllegalArgumentException("등록 정보 정리 배치 크기가 유효하지 않습니다.");
+    }
+    return loginSessionRepository.clearExpiredPushRegistrations(now(), limit);
+  }
+
+  private void lockActiveUser(String userId, ErrorCode errorCode) {
+    User user =
+        userRepository
+            .findByIdForUpdate(userId)
+            .orElseThrow(() -> new BusinessException(errorCode));
+    if (user.getAccountStatus() != AccountStatus.ACTIVE) {
+      throw new BusinessException(errorCode);
+    }
+  }
+
+  private boolean isOwnedUnexpired(LoginSession session, String userId) {
+    return userId.equals(session.getUserId())
+        && session.getExpiresAt().isAfter(LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
+  }
+
+  private LocalDateTime now() {
+    return LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
+  }
+
+  private static LocalDateTime nextRegistrationVersion(LocalDateTime previous, LocalDateTime now) {
+    return previous != null && !now.isAfter(previous) ? previous.plusNanos(1000L) : now;
+  }
+
+  private static String registrationVersion(LocalDateTime value) {
+    return value == null ? null : value.atOffset(ZoneOffset.UTC).toString();
+  }
+
+  private static boolean validRegistrationVersion(String version) {
+    if (version == null) {
+      return true;
+    }
+    if (version.length() > 40 || !version.endsWith("Z")) {
+      return false;
+    }
+    try {
+      LocalDateTime parsed = OffsetDateTime.parse(version).toLocalDateTime();
+      return parsed.getNano() % 1000 == 0 && version.equals(registrationVersion(parsed));
+    } catch (DateTimeParseException exception) {
+      return false;
+    }
+  }
 }

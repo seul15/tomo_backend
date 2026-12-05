@@ -192,4 +192,23 @@ class MaskingMessageConverterTest {
     // then
     assertThat(result).isEqualTo("Connecting with password=******");
   }
+
+  @Test
+  @DisplayName("푸시 설치 ID와 MySQL UNIQUE 오류의 설치 ID를 마스킹한다")
+  void masksPushRegistration() {
+    // given
+    String fid = "c123456789012345678901";
+
+    // when
+    String masked =
+        MaskingMessageConverter.mask(
+            "fid="
+                + fid
+                + " Duplicate entry '"
+                + fid
+                + "' for key 'login_sessions.uk_login_sessions_push_fid'");
+
+    // then
+    assertThat(masked).doesNotContain(fid);
+  }
 }

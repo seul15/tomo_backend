@@ -1,5 +1,6 @@
 package com.tomo.notification.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -133,5 +134,68 @@ class NotificationFacadeTest {
 
     // then
     verifyNoInteractions(notificationService);
+  }
+
+  @Test
+  @DisplayName("집중 중 생성된 DB 알림은 푸시 작업을 반환하지 않는다")
+  void keepsReminderInListDuringFocus() {
+    // given
+    when(activeUserWriteLock.lockExistingUser(USER_ID)).thenReturn(true);
+    when(todoReminderQueryService.findEligibleReminder(USER_ID, 1L, NOW.minusMinutes(5), NOW))
+        .thenReturn(Optional.of(CANDIDATE));
+    when(settingsService.isEnabledForReminder(USER_ID, CANDIDATE.reminderAt())).thenReturn(true);
+    when(notificationService.createReminder(
+            USER_ID, 1L, CANDIDATE.title(), CANDIDATE.reminderAt(), NOW))
+        .thenReturn(Optional.of(50L));
+    when(settingsService.isPushEnabledForReminder(USER_ID, CANDIDATE.reminderAt()))
+        .thenReturn(true);
+    when(focusNotificationQueryService.suppressTodoNotification(USER_ID, NOW)).thenReturn(true);
+
+    // when
+    Optional<NotificationFacade.PushRequest> result = facade.createReminder(CANDIDATE);
+
+    // then
+    assertThat(result).isEmpty();
+  }
+
+  @Test
+  @DisplayName("유효한 신규 알림만 원래 예약 시각 기준의 푸시 작업을 생성한다")
+  void returnsPushRequestOnlyForNewReminder() {
+    // given
+    when(activeUserWriteLock.lockExistingUser(USER_ID)).thenReturn(true);
+    when(todoReminderQueryService.findEligibleReminder(USER_ID, 1L, NOW.minusMinutes(5), NOW))
+        .thenReturn(Optional.of(CANDIDATE));
+    when(settingsService.isEnabledForReminder(USER_ID, CANDIDATE.reminderAt())).thenReturn(true);
+    when(notificationService.createReminder(
+            USER_ID, 1L, CANDIDATE.title(), CANDIDATE.reminderAt(), NOW))
+        .thenReturn(Optional.of(50L), Optional.empty());
+    when(settingsService.isPushEnabledForReminder(USER_ID, CANDIDATE.reminderAt()))
+        .thenReturn(true);
+
+    // when
+    Optional<NotificationFacade.PushRequest> first = facade.createReminder(CANDIDATE);
+    Optional<NotificationFacade.PushRequest> duplicate = facade.createReminder(CANDIDATE);
+
+    // then
+    assertThat(first)
+        .contains(
+            new NotificationFacade.PushRequest(
+                50L, CANDIDATE, CANDIDATE.reminderAt().plusMinutes(5)));
+    assertThat(duplicate).isEmpty();
+  }
+
+  @Test
+  @DisplayName("발송 직전에 읽음·만료 상태가 확인되면 예약과 집중 조회 전에 제외한다")
+  void excludesReadReminderBeforeSend() {
+    // given
+    NotificationFacade.PushRequest request =
+        new NotificationFacade.PushRequest(50L, CANDIDATE, CANDIDATE.reminderAt().plusMinutes(5));
+
+    // when
+    boolean eligible = facade.isPushEligible(request);
+
+    // then
+    assertThat(eligible).isFalse();
+    verifyNoInteractions(todoReminderQueryService, settingsService, focusNotificationQueryService);
   }
 }
