@@ -12,6 +12,7 @@ import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.notification.entity.NotificationSettings;
 import com.tomo.notification.repository.NotificationSettingsRepository;
+import com.tomo.notification.service.NotificationSettingsAccessService.Settings;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -26,6 +27,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class NotificationSettingsServiceTest {
@@ -110,10 +112,11 @@ class NotificationSettingsServiceTest {
             Optional.of(new NotificationSettings(USER_ID, enabled, NOW.plusSeconds(seconds))));
 
     // when
-    boolean eligible = service.isEnabledForReminder(USER_ID, NOW);
+    Settings eligible = service.getReminderSettings(USER_ID, NOW);
 
     // then
-    assertThat(eligible).isEqualTo(expected);
+    assertThat(eligible.notificationEnabled()).isEqualTo(expected);
+    assertThat(eligible.pushEnabled()).isFalse();
   }
 
   @Test
@@ -163,5 +166,41 @@ class NotificationSettingsServiceTest {
             BusinessException.class,
             exception ->
                 assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.INVALID_REQUEST));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"-1,true", "0,false", "1,false"})
+  @DisplayName("웹 푸시는 예약 시각 이전에 활성화된 설정만 허용한다")
+  void checksPushActivationBoundary(int seconds, boolean expected) {
+    // given
+    NotificationSettings settings = new NotificationSettings(USER_ID, "1", NOW.minusHours(1));
+    ReflectionTestUtils.setField(settings, "pushEnabledAt", NOW.plusSeconds(seconds));
+    when(repository.findById(USER_ID)).thenReturn(Optional.of(settings));
+
+    // when
+    Settings eligible = service.getReminderSettings(USER_ID, NOW);
+
+    // then
+    assertThat(eligible.notificationEnabled()).isTrue();
+    assertThat(eligible.pushEnabled()).isEqualTo(expected);
+    verify(repository).findById(USER_ID);
+  }
+
+  @Test
+  @DisplayName("두 설정을 동시에 변경하면 각각의 변경 시각을 같은 트랜잭션에서 저장한다")
+  void updatesBothSettings() {
+    // given
+    when(repository.findById(USER_ID))
+        .thenReturn(Optional.of(new NotificationSettings(USER_ID, "1", NOW.minusMinutes(1))));
+    when(repository.updateEnabled(USER_ID, "0", NOW)).thenReturn(1);
+    when(repository.updatePushEnabledAt(USER_ID, NOW)).thenReturn(1);
+
+    // when
+    service.updateSettings(USER_ID, false, true);
+
+    // then
+    verify(activeUserWriteLock).requireActiveUser(USER_ID);
+    verify(repository).updateEnabled(USER_ID, "0", NOW);
+    verify(repository).updatePushEnabledAt(USER_ID, NOW);
   }
 }

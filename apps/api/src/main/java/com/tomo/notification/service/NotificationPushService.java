@@ -104,13 +104,18 @@ public class NotificationPushService {
                       new Target(
                           registration.fid(),
                           Map.of(
-                              "notificationId", request.notificationId().toString(),
-                              "type", "TODO",
-                              "todoId", request.candidate().todoId().toString(),
-                              "sessionId", Long.toString(registration.sessionId()),
-                              "revision", registration.version(),
+                              "notificationId",
+                              request.notificationId().toString(),
+                              "type",
+                              "TODO",
+                              "todoId",
+                              request.candidate().todoId().toString(),
+                              "sessionId",
+                              Long.toString(registration.sessionId()),
+                              "revision",
+                              registration.version(),
                               "validUntil",
-                                  request.validUntil().atOffset(ZoneOffset.UTC).toString())))
+                              request.validUntil().atOffset(ZoneOffset.UTC).toString())))
               .toList();
       List<Outcome> outcomes = fcmClient.sendEach(targets, ttl);
       for (int i = 0; i < registrations.size(); i++) {
@@ -145,7 +150,7 @@ public class NotificationPushService {
 
   private long remainingSeconds(PushRequest request) {
     return Math.min(
-        300L,
+        Duration.ofMinutes(NotificationFacade.GRACE_MINUTES).toSeconds(),
         Duration.between(clock.instant(), request.validUntil().toInstant(ZoneOffset.UTC))
             .toSeconds());
   }

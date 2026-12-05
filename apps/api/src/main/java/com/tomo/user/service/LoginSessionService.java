@@ -23,14 +23,16 @@ import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Access 인증과 로그인 세션 잠금 조회·만료 연장·무효화를 담당한다. */
+/** Access 인증과 로그인 세션 잠금 조회·만료 연장·무효화 및 푸시 등록을 관리한다. */
 @Service
 public class LoginSessionService implements AccessSessionValidator, PushRegistrationAccessService {
   private static final Pattern FID_PATTERN = Pattern.compile("[A-Za-z0-9_-]{22}");
+  private static final long REGISTRATION_REFRESH_INTERVAL_SECONDS = 1L;
   private final UserRepository userRepository;
   private final LoginSessionRepository loginSessionRepository;
   private final Clock clock;
@@ -264,7 +266,7 @@ public class LoginSessionService implements AccessSessionValidator, PushRegistra
    * @param fid 설치 ID 또는 해제(null)
    * @param expectedVersion 마지막으로 응답받은 서버 버전
    * @return 변경 이후의 서버 버전
-   * @throws BusinessException 인증, 입력 형식, 등록 버전 또는 설치 소유권 충돌
+   * @throws BusinessException 인증, 입력 형식, 등록 버전, 잠금 경합 또는 설치 소유권 충돌
    */
   @Transactional
   public String updatePushRegistration(
@@ -276,48 +278,12 @@ public class LoginSessionService implements AccessSessionValidator, PushRegistra
         || !validRegistrationVersion(expectedVersion)) {
       throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
     }
-    lockActiveUser(userId, AuthErrorCode.INVALID_ACCESS_TOKEN);
-    LoginSession session = requireOwnedSession(userId, sessionId);
-    LocalDateTime previous = session.getPushRegistrationUpdatedAt();
-    String currentVersion = registrationVersion(previous);
-    boolean same = Objects.equals(fid, session.getPushFid());
-    if (!Objects.equals(expectedVersion, currentVersion)) {
-      // 응답 유실 뒤 같은 상태로 재전송한 경우에는 최신 상태를 변경하지 않는다.
-      if (same) {
-        return currentVersion;
-      }
-      throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
-    }
-    LocalDateTime now = now();
-    if (same && (fid == null || (previous != null && now.isBefore(previous.plusSeconds(1))))) {
-      return currentVersion;
-    }
-    // 연속 등록 갱신은 짧게 제한하지만 등록 해제는 즉시 허용한다.
-    if (fid != null && previous != null && now.isBefore(previous.plusSeconds(1))) {
-      throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
-    }
     try {
-      if (fid != null && !same) {
-        LoginSession linked = loginSessionRepository.findByPushFid(fid).orElse(null);
-        if (linked != null && linked.getId() != sessionId) {
-          if (loginSessionRepository.releaseTransferableRegistration(
-                  linked.getId(),
-                  fid,
-                  linked.getPushRegistrationUpdatedAt(),
-                  nextRegistrationVersion(linked.getPushRegistrationUpdatedAt(), now),
-                  userId,
-                  sessionId,
-                  now)
-              != 1) {
-            throw new BusinessException(CommonErrorCode.RESOURCE_CONFLICT);
-          }
-        }
-      }
-      LocalDateTime nextVersion = nextRegistrationVersion(previous, now);
-      if (loginSessionRepository.updatePushRegistration(sessionId, fid, nextVersion) != 1) {
-        throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
-      }
-      return registrationVersion(nextVersion);
+      lockActiveUser(userId, AuthErrorCode.INVALID_ACCESS_TOKEN);
+      LoginSession session = requireOwnedSession(userId, sessionId);
+      return updateLockedRegistration(session, userId, sessionId, fid, expectedVersion);
+    } catch (PessimisticLockingFailureException exception) {
+      throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
     } catch (DataIntegrityViolationException exception) {
       // 동시 등록으로 UNIQUE가 충돌할 수 있다. SQL 오류 원문에 포함된 FID를 전파하지 않는다.
       if (MySqlDuplicateKeyDetector.isDuplicateKey(exception)) {
@@ -378,6 +344,53 @@ public class LoginSessionService implements AccessSessionValidator, PushRegistra
       throw new IllegalArgumentException("등록 정보 정리 배치 크기가 유효하지 않습니다.");
     }
     return loginSessionRepository.clearExpiredPushRegistrations(now(), limit);
+  }
+
+  private String updateLockedRegistration(
+      LoginSession session, String userId, long sessionId, String fid, String expectedVersion) {
+    LocalDateTime previous = session.getPushRegistrationUpdatedAt();
+    String currentVersion = registrationVersion(previous);
+    boolean same = Objects.equals(fid, session.getPushFid());
+    if (!Objects.equals(expectedVersion, currentVersion)) {
+      // 응답 유실 뒤 같은 상태로 재전송해도 최신 등록은 변경하지 않는다.
+      if (same) {
+        return currentVersion;
+      }
+      throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
+    }
+
+    LocalDateTime now = now();
+    if (same
+        && (fid == null
+            || (previous != null
+                && now.isBefore(previous.plusSeconds(REGISTRATION_REFRESH_INTERVAL_SECONDS))))) {
+      return currentVersion;
+    }
+
+    // 실제 등록·교체·해제는 최신 버전이 일치하면 즉시 처리한다.
+    // 동일 FID 재확인만 제한하여 무의미한 쓰기를 줄인다.
+    if (fid != null && !same) {
+      LoginSession linked = loginSessionRepository.findByPushFid(fid).orElse(null);
+      if (linked != null
+          && linked.getId() != sessionId
+          && loginSessionRepository.releaseTransferableRegistration(
+                  linked.getId(),
+                  fid,
+                  linked.getPushRegistrationUpdatedAt(),
+                  nextRegistrationVersion(linked.getPushRegistrationUpdatedAt(), now),
+                  userId,
+                  sessionId,
+                  now)
+              != 1) {
+        throw new BusinessException(CommonErrorCode.RESOURCE_CONFLICT);
+      }
+    }
+
+    LocalDateTime nextVersion = nextRegistrationVersion(previous, now);
+    if (loginSessionRepository.updatePushRegistration(sessionId, fid, nextVersion) != 1) {
+      throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
+    }
+    return registrationVersion(nextVersion);
   }
 
   private void lockActiveUser(String userId, ErrorCode errorCode) {

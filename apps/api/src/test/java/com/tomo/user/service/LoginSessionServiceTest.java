@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.CannotAcquireLockException;
 
 @ExtendWith(MockitoExtension.class)
 class LoginSessionServiceTest {
@@ -400,5 +401,98 @@ class LoginSessionServiceTest {
             exception ->
                 assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.INVALID_REQUEST));
     verifyNoInteractions(userRepository, loginSessionRepository);
+  }
+
+  @Test
+  @DisplayName("등록 해제 직후 최신 버전으로 새 FID를 즉시 등록할 수 있다")
+  void registersImmediatelyAfterUnregistration() {
+    // given
+    LocalDateTime now = LocalDateTime.ofInstant(NOW, ZoneOffset.UTC);
+    String fid = "c123456789012345678901";
+    String version = now.atOffset(ZoneOffset.UTC).toString();
+    LocalDateTime next = now.plusNanos(1000);
+    when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
+    when(user.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);
+    when(loginSessionRepository.findByIdForUpdate(SESSION_ID)).thenReturn(Optional.of(session));
+    when(session.getUserId()).thenReturn(USER_ID);
+    when(session.getExpiresAt()).thenReturn(now.plusDays(1));
+    when(session.getPushRegistrationUpdatedAt()).thenReturn(now);
+    when(loginSessionRepository.updatePushRegistration(SESSION_ID, fid, next)).thenReturn(1);
+
+    // when
+    String actual = service.updatePushRegistration(USER_ID, SESSION_ID, fid, version);
+
+    // then
+    assertThat(actual).isEqualTo(next.atOffset(ZoneOffset.UTC).toString());
+    verify(loginSessionRepository).updatePushRegistration(SESSION_ID, fid, next);
+  }
+
+  @Test
+  @DisplayName("최신 버전의 동일 FID 재확인은 1초 이내에는 수정하지 않는다")
+  void preservesRecentIdenticalRegistration() {
+    // given
+    LocalDateTime now = LocalDateTime.ofInstant(NOW, ZoneOffset.UTC);
+    String fid = "c123456789012345678901";
+    String version = now.atOffset(ZoneOffset.UTC).toString();
+    when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
+    when(user.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);
+    when(loginSessionRepository.findByIdForUpdate(SESSION_ID)).thenReturn(Optional.of(session));
+    when(session.getUserId()).thenReturn(USER_ID);
+    when(session.getExpiresAt()).thenReturn(now.plusDays(1));
+    when(session.getPushFid()).thenReturn(fid);
+    when(session.getPushRegistrationUpdatedAt()).thenReturn(now);
+
+    // when
+    String actual = service.updatePushRegistration(USER_ID, SESSION_ID, fid, version);
+
+    // then
+    assertThat(actual).isEqualTo(version);
+    verify(loginSessionRepository, never())
+        .updatePushRegistration(anyLong(), nullable(String.class), any());
+  }
+
+  @Test
+  @DisplayName("이전 버전의 동일 상태 재전송은 최신 버전을 반환하고 상태를 덮어쓰지 않는다")
+  void acceptsSameStateRetryWithoutMutation() {
+    // given
+    LocalDateTime now = LocalDateTime.ofInstant(NOW, ZoneOffset.UTC);
+    String fid = "c123456789012345678901";
+    when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
+    when(user.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);
+    when(loginSessionRepository.findByIdForUpdate(SESSION_ID)).thenReturn(Optional.of(session));
+    when(session.getUserId()).thenReturn(USER_ID);
+    when(session.getExpiresAt()).thenReturn(now.plusDays(1));
+    when(session.getPushFid()).thenReturn(fid);
+    when(session.getPushRegistrationUpdatedAt()).thenReturn(now);
+
+    // when
+    String actual = service.updatePushRegistration(USER_ID, SESSION_ID, fid, null);
+
+    // then
+    assertThat(actual).isEqualTo(now.atOffset(ZoneOffset.UTC).toString());
+    verify(loginSessionRepository, never())
+        .updatePushRegistration(anyLong(), nullable(String.class), any());
+  }
+
+  @Test
+  @DisplayName("푸시 등록의 사용자 행 잠금 획득 실패는 공통 409 오류로 변환한다")
+  void mapsRegistrationLockFailureToConflict() {
+    // given
+    when(userRepository.findByIdForUpdate(USER_ID))
+        .thenThrow(new CannotAcquireLockException("lock contention"));
+
+    // when
+    Throwable thrown =
+        org.assertj.core.api.Assertions.catchThrowable(
+            () -> service.updatePushRegistration(USER_ID, SESSION_ID, null, null));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT));
+    verifyNoInteractions(loginSessionRepository);
   }
 }

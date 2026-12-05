@@ -3,6 +3,7 @@ package com.tomo.notification.service;
 import com.tomo.common.auth.session.ActiveUserWriteLock;
 import com.tomo.focus.service.FocusNotificationQueryService;
 import com.tomo.notification.entity.NotificationType;
+import com.tomo.notification.service.NotificationSettingsAccessService.Settings;
 import com.tomo.notification.service.model.NotificationListResult;
 import com.tomo.todo.service.TodoReminderQueryService;
 import com.tomo.todo.service.TodoReminderQueryService.ReminderCandidate;
@@ -19,7 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** 알림과 To-do·집중·수신 설정 간 업무 흐름을 조정한다. */
 @Service
 public class NotificationFacade implements NotificationWithdrawalService {
-  private static final int GRACE_MINUTES = 5;
+  static final int GRACE_MINUTES = 5;
   private final NotificationService notificationService;
   private final NotificationSettingsService settingsService;
   private final TodoReminderQueryService todoReminderQueryService;
@@ -100,7 +101,7 @@ public class NotificationFacade implements NotificationWithdrawalService {
    * <p>회원 잠금 전에 To-do나 설정을 조회하지 않아 이전 스냅샷을 사용하지 않는다.
    *
    * @param candidate 예약 후보
-   * @return 새로 생성한 푸시 작업. 중복 또는 생성 당시 발송 제외 상태면 빈 Optional
+   * @return 새로 생성한 푸시 작업. DB에만 저장되거나 생성되지 않은 경우 빈 Optional
    */
   @Transactional
   public Optional<PushRequest> createReminder(ReminderCandidate candidate) {
@@ -108,34 +109,7 @@ public class NotificationFacade implements NotificationWithdrawalService {
       return Optional.empty();
     }
     LocalDateTime now = now();
-    return todoReminderQueryService
-        .findEligibleReminder(
-            candidate.userId(), candidate.todoId(), now.minusMinutes(GRACE_MINUTES), now)
-        .filter(current -> sameReservation(current, candidate))
-        .filter(
-            current -> settingsService.isEnabledForReminder(current.userId(), current.reminderAt()))
-        .flatMap(
-            current ->
-                notificationService
-                    .createReminder(
-                        current.userId(),
-                        current.todoId(),
-                        current.title(),
-                        current.reminderAt(),
-                        now)
-                    .filter(
-                        id ->
-                            settingsService.isPushEnabledForReminder(
-                                current.userId(), current.reminderAt()))
-                    // 생성 시점에 집중 중이었다면 종료 후 지연 발송하지 않는다.
-                    .filter(
-                        id ->
-                            !focusNotificationQueryService.suppressTodoNotification(
-                                current.userId(), now))
-                    .map(
-                        id ->
-                            new PushRequest(
-                                id, current, current.reminderAt().plusMinutes(GRACE_MINUTES))));
+    return findCurrentReminder(candidate, now).flatMap(current -> createReminder(current, now));
   }
 
   /**
@@ -148,10 +122,6 @@ public class NotificationFacade implements NotificationWithdrawalService {
   public void deleteAllByUserId(String userId) {
     notificationService.deleteAllByUserId(userId);
     settingsService.deleteAllByUserId(userId);
-  }
-
-  private LocalDateTime now() {
-    return LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
   }
 
   /**
@@ -173,24 +143,46 @@ public class NotificationFacade implements NotificationWithdrawalService {
             now)) {
       return false;
     }
-    return todoReminderQueryService
-        .findEligibleReminder(
-            candidate.userId(), candidate.todoId(), now.minusMinutes(GRACE_MINUTES), now)
-        .filter(current -> sameReservation(current, candidate))
+    return findCurrentReminder(candidate, now)
         .filter(
-            current -> settingsService.isEnabledForReminder(current.userId(), current.reminderAt()))
-        .filter(
-            current ->
-                settingsService.isPushEnabledForReminder(current.userId(), current.reminderAt()))
-        .filter(
-            current ->
-                !focusNotificationQueryService.suppressTodoNotification(current.userId(), now))
+            current -> {
+              Settings settings =
+                  settingsService.getReminderSettings(current.userId(), current.reminderAt());
+              return settings.notificationEnabled() && canPush(current, settings, now);
+            })
         .isPresent();
   }
 
-  private static boolean sameReservation(ReminderCandidate current, ReminderCandidate previous) {
-    return current.reminderAt().equals(previous.reminderAt())
-        && current.activatedAt().equals(previous.activatedAt());
+  private Optional<PushRequest> createReminder(ReminderCandidate current, LocalDateTime now) {
+    Settings settings = settingsService.getReminderSettings(current.userId(), current.reminderAt());
+    if (!settings.notificationEnabled()) {
+      return Optional.empty();
+    }
+    return notificationService
+        .createReminder(
+            current.userId(), current.todoId(), current.title(), current.reminderAt(), now)
+        // 집중 중 생성한 알림은 목록에만 남기고 나중에 푸시하지 않는다.
+        .filter(id -> canPush(current, settings, now))
+        .map(id -> new PushRequest(id, current, current.reminderAt().plusMinutes(GRACE_MINUTES)));
+  }
+
+  private Optional<ReminderCandidate> findCurrentReminder(
+      ReminderCandidate candidate, LocalDateTime now) {
+    return todoReminderQueryService
+        .findEligibleReminder(
+            candidate.userId(), candidate.todoId(), now.minusMinutes(GRACE_MINUTES), now)
+        .filter(current -> current.reminderAt().equals(candidate.reminderAt()))
+        .filter(current -> current.activatedAt().equals(candidate.activatedAt()));
+  }
+
+  private boolean canPush(ReminderCandidate candidate, Settings settings, LocalDateTime now) {
+    return settings.pushEnabled()
+        && candidate.reminderAt().plusMinutes(GRACE_MINUTES).isAfter(now)
+        && !focusNotificationQueryService.suppressTodoNotification(candidate.userId(), now);
+  }
+
+  private LocalDateTime now() {
+    return LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
   }
 
   /**

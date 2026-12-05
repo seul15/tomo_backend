@@ -2,11 +2,13 @@ package com.tomo.notification.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.tomo.common.auth.session.ActiveUserWriteLock;
 import com.tomo.focus.service.FocusNotificationQueryService;
+import com.tomo.notification.service.NotificationSettingsAccessService.Settings;
 import com.tomo.todo.service.TodoReminderQueryService;
 import com.tomo.todo.service.TodoReminderQueryService.ReminderCandidate;
 import java.time.Clock;
@@ -60,7 +62,8 @@ class NotificationFacadeTest {
     when(activeUserWriteLock.lockExistingUser(USER_ID)).thenReturn(true);
     when(todoReminderQueryService.findEligibleReminder(USER_ID, 1L, NOW.minusMinutes(5), NOW))
         .thenReturn(Optional.of(current));
-    when(settingsService.isEnabledForReminder(USER_ID, current.reminderAt())).thenReturn(true);
+    when(settingsService.getReminderSettings(USER_ID, current.reminderAt()))
+        .thenReturn(new Settings(true, false));
 
     // when
     facade.createReminder(CANDIDATE);
@@ -73,7 +76,7 @@ class NotificationFacadeTest {
     order
         .verify(todoReminderQueryService)
         .findEligibleReminder(USER_ID, 1L, NOW.minusMinutes(5), NOW);
-    order.verify(settingsService).isEnabledForReminder(USER_ID, current.reminderAt());
+    order.verify(settingsService).getReminderSettings(USER_ID, current.reminderAt());
     order
         .verify(notificationService)
         .createReminder(USER_ID, 1L, "변경 제목", current.reminderAt(), NOW);
@@ -128,6 +131,8 @@ class NotificationFacadeTest {
     when(activeUserWriteLock.lockExistingUser(USER_ID)).thenReturn(true);
     when(todoReminderQueryService.findEligibleReminder(USER_ID, 1L, NOW.minusMinutes(5), NOW))
         .thenReturn(Optional.of(CANDIDATE));
+    when(settingsService.getReminderSettings(USER_ID, CANDIDATE.reminderAt()))
+        .thenReturn(new Settings(false, true));
 
     // when
     facade.createReminder(CANDIDATE);
@@ -143,12 +148,11 @@ class NotificationFacadeTest {
     when(activeUserWriteLock.lockExistingUser(USER_ID)).thenReturn(true);
     when(todoReminderQueryService.findEligibleReminder(USER_ID, 1L, NOW.minusMinutes(5), NOW))
         .thenReturn(Optional.of(CANDIDATE));
-    when(settingsService.isEnabledForReminder(USER_ID, CANDIDATE.reminderAt())).thenReturn(true);
+    when(settingsService.getReminderSettings(USER_ID, CANDIDATE.reminderAt()))
+        .thenReturn(new Settings(true, true));
     when(notificationService.createReminder(
             USER_ID, 1L, CANDIDATE.title(), CANDIDATE.reminderAt(), NOW))
         .thenReturn(Optional.of(50L));
-    when(settingsService.isPushEnabledForReminder(USER_ID, CANDIDATE.reminderAt()))
-        .thenReturn(true);
     when(focusNotificationQueryService.suppressTodoNotification(USER_ID, NOW)).thenReturn(true);
 
     // when
@@ -165,12 +169,11 @@ class NotificationFacadeTest {
     when(activeUserWriteLock.lockExistingUser(USER_ID)).thenReturn(true);
     when(todoReminderQueryService.findEligibleReminder(USER_ID, 1L, NOW.minusMinutes(5), NOW))
         .thenReturn(Optional.of(CANDIDATE));
-    when(settingsService.isEnabledForReminder(USER_ID, CANDIDATE.reminderAt())).thenReturn(true);
+    when(settingsService.getReminderSettings(USER_ID, CANDIDATE.reminderAt()))
+        .thenReturn(new Settings(true, true));
     when(notificationService.createReminder(
             USER_ID, 1L, CANDIDATE.title(), CANDIDATE.reminderAt(), NOW))
         .thenReturn(Optional.of(50L), Optional.empty());
-    when(settingsService.isPushEnabledForReminder(USER_ID, CANDIDATE.reminderAt()))
-        .thenReturn(true);
 
     // when
     Optional<NotificationFacade.PushRequest> first = facade.createReminder(CANDIDATE);
@@ -197,5 +200,95 @@ class NotificationFacadeTest {
     // then
     assertThat(eligible).isFalse();
     verifyNoInteractions(todoReminderQueryService, settingsService, focusNotificationQueryService);
+  }
+
+  @Test
+  @DisplayName("계정 푸시가 꺼져 있어도 DB 예약 알림은 생성하고 집중 조회는 생략한다")
+  void createsListOnlyWhenPushDisabled() {
+    // given
+    when(activeUserWriteLock.lockExistingUser(USER_ID)).thenReturn(true);
+    when(todoReminderQueryService.findEligibleReminder(USER_ID, 1L, NOW.minusMinutes(5), NOW))
+        .thenReturn(Optional.of(CANDIDATE));
+    when(settingsService.getReminderSettings(USER_ID, CANDIDATE.reminderAt()))
+        .thenReturn(new Settings(true, false));
+    when(notificationService.createReminder(
+            USER_ID, 1L, CANDIDATE.title(), CANDIDATE.reminderAt(), NOW))
+        .thenReturn(Optional.of(50L));
+
+    // when
+    Optional<NotificationFacade.PushRequest> result = facade.createReminder(CANDIDATE);
+
+    // then
+    assertThat(result).isEmpty();
+    verify(notificationService)
+        .createReminder(USER_ID, 1L, CANDIDATE.title(), CANDIDATE.reminderAt(), NOW);
+    verifyNoInteractions(focusNotificationQueryService);
+  }
+
+  @Test
+  @DisplayName("예약 후 정확히 5분이 지난 시점에는 DB 알림만 저장한다")
+  void keepsListAtPushExpiryBoundary() {
+    // given
+    ReminderCandidate boundary =
+        new ReminderCandidate(1L, USER_ID, "학습", NOW.minusMinutes(5), NOW.minusHours(1));
+    when(activeUserWriteLock.lockExistingUser(USER_ID)).thenReturn(true);
+    when(todoReminderQueryService.findEligibleReminder(USER_ID, 1L, NOW.minusMinutes(5), NOW))
+        .thenReturn(Optional.of(boundary));
+    when(settingsService.getReminderSettings(USER_ID, boundary.reminderAt()))
+        .thenReturn(new Settings(true, true));
+    when(notificationService.createReminder(
+            USER_ID, 1L, boundary.title(), boundary.reminderAt(), NOW))
+        .thenReturn(Optional.of(50L));
+
+    // when
+    Optional<NotificationFacade.PushRequest> result = facade.createReminder(boundary);
+
+    // then
+    assertThat(result).isEmpty();
+    verify(notificationService)
+        .createReminder(USER_ID, 1L, boundary.title(), boundary.reminderAt(), NOW);
+    verifyNoInteractions(focusNotificationQueryService);
+  }
+
+  @Test
+  @DisplayName("대기 중 푸시 수신을 끈 경우 다시 발송하지 않는다")
+  void excludesDisabledPushBeforeSend() {
+    // given
+    NotificationFacade.PushRequest request =
+        new NotificationFacade.PushRequest(50L, CANDIDATE, CANDIDATE.reminderAt().plusMinutes(5));
+    when(notificationService.isUnreadReminder(USER_ID, 50L, 1L, CANDIDATE.reminderAt(), NOW))
+        .thenReturn(true);
+    when(todoReminderQueryService.findEligibleReminder(USER_ID, 1L, NOW.minusMinutes(5), NOW))
+        .thenReturn(Optional.of(CANDIDATE));
+    when(settingsService.getReminderSettings(USER_ID, CANDIDATE.reminderAt()))
+        .thenReturn(new Settings(true, false));
+
+    // when
+    boolean eligible = facade.isPushEligible(request);
+
+    // then
+    assertThat(eligible).isFalse();
+    verifyNoInteractions(focusNotificationQueryService);
+  }
+
+  @Test
+  @DisplayName("대기 중 집중을 시작하면 푸시를 발송하지 않는다")
+  void excludesFocusStartedBeforeSend() {
+    // given
+    NotificationFacade.PushRequest request =
+        new NotificationFacade.PushRequest(50L, CANDIDATE, CANDIDATE.reminderAt().plusMinutes(5));
+    when(notificationService.isUnreadReminder(USER_ID, 50L, 1L, CANDIDATE.reminderAt(), NOW))
+        .thenReturn(true);
+    when(todoReminderQueryService.findEligibleReminder(USER_ID, 1L, NOW.minusMinutes(5), NOW))
+        .thenReturn(Optional.of(CANDIDATE));
+    when(settingsService.getReminderSettings(USER_ID, CANDIDATE.reminderAt()))
+        .thenReturn(new Settings(true, true));
+    when(focusNotificationQueryService.suppressTodoNotification(USER_ID, NOW)).thenReturn(true);
+
+    // when
+    boolean eligible = facade.isPushEligible(request);
+
+    // then
+    assertThat(eligible).isFalse();
   }
 }

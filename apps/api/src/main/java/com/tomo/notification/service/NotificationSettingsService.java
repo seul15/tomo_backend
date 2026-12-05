@@ -13,42 +13,42 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** To-do 알림 수신 설정을 관리한다. */
+/** To-do 및 브라우저 푸시 수신 설정을 관리한다. */
 @Service
 public class NotificationSettingsService implements NotificationSettingsAccessService {
   private static final String ENABLED = "1";
   private static final String DISABLED = "0";
-  private final NotificationSettingsRepository repository;
+  private final NotificationSettingsRepository notificationSettingsRepository;
   private final ActiveUserWriteLock activeUserWriteLock;
   private final Clock clock;
 
   /**
    * 설정 저장소, 공통 회원 잠금 및 UTC 시계를 주입받는다.
    *
-   * @param repository 수신 설정 저장소
+   * @param notificationSettingsRepository 수신 설정 저장소
    * @param activeUserWriteLock 사용자 행 잠금 계약
    * @param clock UTC 기준 시계
    */
   @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
   public NotificationSettingsService(
-      NotificationSettingsRepository repository,
+      NotificationSettingsRepository notificationSettingsRepository,
       ActiveUserWriteLock activeUserWriteLock,
       Clock clock) {
-    this.repository = repository;
+    this.notificationSettingsRepository = notificationSettingsRepository;
     this.activeUserWriteLock = activeUserWriteLock;
     this.clock = clock;
   }
 
   /**
-   * 기존 가입 트랜잭션에서 누락된 설정만 기본 ON으로 초기화한다.
+   * 기존 가입 트랜잭션에서 누락된 설정을 To-do ON, 브라우저 푸시 OFF로 초기화한다.
    *
    * @param userId 사용자 ID
    */
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public void initialize(String userId) {
-    if (!repository.existsById(userId)) {
-      repository.saveAndFlush(new NotificationSettings(userId, ENABLED, now()));
+    if (!notificationSettingsRepository.existsById(userId)) {
+      notificationSettingsRepository.saveAndFlush(new NotificationSettings(userId, ENABLED, now()));
     }
   }
 
@@ -68,32 +68,23 @@ public class NotificationSettingsService implements NotificationSettingsAccessSe
   }
 
   /**
-   * 예약 시각 이전부터 웹 푸시를 허용한 상태인지 확인한다.
+   * 예약 시각 이전부터 유지된 To-do 및 웹 푸시 수신 설정을 한 번의 조회로 확인한다.
+   *
+   * <p>현재 ON이어도 예약 시각 이후에 활성화된 설정은 발송 대상에서 제외한다.
    *
    * @param userId 사용자 ID
    * @param scheduledFor UTC 예약 시각
-   * @return 푸시 허용 상태이고 예약 이전에 활성화되었으면 true
-   * @throws BusinessException 필수 수신 설정이 누락된 경우
+   * @return 예약 기준의 To-do 및 웹 푸시 허용 여부
+   * @throws BusinessException 필수 설정 행이 누락되거나 유효하지 않은 경우
    */
   @Transactional(readOnly = true)
-  public boolean isPushEnabledForReminder(String userId, LocalDateTime scheduledFor) {
-    LocalDateTime enabledAt = requireSettings(userId).getPushEnabledAt();
-    return enabledAt != null && enabledAt.isBefore(scheduledFor);
-  }
-
-  /**
-   * 알림 예약 시각 이전부터 수신 ON이 유지되고 있는지 확인한다.
-   *
-   * @param userId 사용자 ID
-   * @param scheduledFor UTC 예약 시각
-   * @return 현재 수신 ON이며 예약 시각 이전부터 유지된 경우 true
-   * @throws BusinessException 필수 설정 행이 누락된 경우
-   */
-  @Transactional(readOnly = true)
-  public boolean isEnabledForReminder(String userId, LocalDateTime scheduledFor) {
+  public Settings getReminderSettings(String userId, LocalDateTime scheduledFor) {
     NotificationSettings settings = requireSettings(userId);
-    return ENABLED.equals(settings.getTodoEnabledYn())
-        && settings.getUpdatedAt().isBefore(scheduledFor);
+    LocalDateTime pushEnabledAt = settings.getPushEnabledAt();
+    return new Settings(
+        ENABLED.equals(settings.getTodoEnabledYn())
+            && settings.getUpdatedAt().isBefore(scheduledFor),
+        pushEnabledAt != null && pushEnabledAt.isBefore(scheduledFor));
   }
 
   /**
@@ -120,13 +111,14 @@ public class NotificationSettingsService implements NotificationSettingsAccessSe
       if (changedAt.isBefore(settings.getUpdatedAt())) {
         changedAt = settings.getUpdatedAt();
       }
-      if (repository.updateEnabled(userId, next, changedAt) != 1) {
+      if (notificationSettingsRepository.updateEnabled(userId, next, changedAt) != 1) {
         throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
       }
     }
     if (pushEnabled != null
         && pushEnabled != (settings.getPushEnabledAt() != null)
-        && repository.updatePushEnabledAt(userId, pushEnabled ? now : null) != 1) {
+        && notificationSettingsRepository.updatePushEnabledAt(userId, pushEnabled ? now : null)
+            != 1) {
       throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
     }
   }
@@ -138,12 +130,12 @@ public class NotificationSettingsService implements NotificationSettingsAccessSe
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public void deleteAllByUserId(String userId) {
-    repository.deleteAllByUserId(userId);
+    notificationSettingsRepository.deleteAllByUserId(userId);
   }
 
   private NotificationSettings requireSettings(String userId) {
     NotificationSettings settings =
-        repository
+        notificationSettingsRepository
             .findById(userId)
             .orElseThrow(() -> new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR));
     if (!ENABLED.equals(settings.getTodoEnabledYn())
