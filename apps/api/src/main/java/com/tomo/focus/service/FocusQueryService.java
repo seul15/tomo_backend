@@ -27,6 +27,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -40,7 +41,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** 종료된 집중 세션 목록과 통계를 조회한다. */
 @Service
-public class FocusQueryService implements FocusReflectionSessionQueryService {
+public class FocusQueryService
+    implements FocusReflectionSessionQueryService, FocusNotificationQueryService {
   /** 기본 페이지 번호. */
   public static final int DEFAULT_PAGE = 0;
 
@@ -374,4 +376,21 @@ public class FocusQueryService implements FocusReflectionSessionQueryService {
   private record ReflectionSummary(Long recordId, String note) {}
 
   private record IntervalTotals(int focusMinutes, int pausedMinutes, int breakMinutes) {}
+
+  /**
+   * 집중 상태에 따른 비필수 알림의 즉시 노출 제한 여부를 읽기 전용으로 조회한다.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param now UTC 조회 기준 시각
+   * @return 복구 기한 내 진행 중인 집중 세션이 있으면 true
+   */
+  @Override
+  @Transactional(readOnly = true)
+  public boolean suppressTodoNotification(String userId, LocalDateTime now) {
+    return focusSessionRepository.existsByUserIdAndStatusNotInAndLastSeenAtGreaterThan(
+        userId,
+        TERMINAL_STATUSES,
+        now.truncatedTo(ChronoUnit.MILLIS)
+            .minusSeconds(FocusStatusCommandService.RECOVERY_TIMEOUT_SECONDS));
+  }
 }

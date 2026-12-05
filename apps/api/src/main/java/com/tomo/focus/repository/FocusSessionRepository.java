@@ -199,4 +199,15 @@ public interface FocusSessionRepository extends JpaRepository<FocusSession, Stri
   @Modifying(flushAutomatically = true, clearAutomatically = true)
   @Query("delete from FocusSession s where s.userId = :userId")
   int deleteAllByUserId(@Param("userId") String userId);
+
+  /**
+   * 종료 상태가 아니고 복구 기한이 남은 집중 세션의 존재를 확인한다. 접속 시각을 갱신하지 않는다.
+   *
+   * @param userId 사용자 ID
+   * @param statuses 제외할 종료 상태
+   * @param cutoff UTC 복구 기한 기준 시각
+   * @return 활성 집중 세션 존재 여부
+   */
+  boolean existsByUserIdAndStatusNotInAndLastSeenAtGreaterThan(
+      String userId, Collection<FocusSessionStatus> statuses, LocalDateTime cutoff);
 }

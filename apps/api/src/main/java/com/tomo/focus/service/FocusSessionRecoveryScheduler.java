@@ -53,7 +53,9 @@ public class FocusSessionRecoveryScheduler {
   @Scheduled(fixedDelay = 5000)
   public void settleExpiredSessions() {
     LocalDateTime cutoff =
-        LocalDateTime.now(clock).truncatedTo(ChronoUnit.MILLIS).minusSeconds(300);
+        LocalDateTime.now(clock)
+            .truncatedTo(ChronoUnit.MILLIS)
+            .minusSeconds(FocusStatusCommandService.RECOVERY_TIMEOUT_SECONDS);
     List<FocusSession> candidates =
         focusSessionRepository.findAllByStatusInAndLastSeenAtLessThanEqualOrderByLastSeenAtAsc(
             ACTIVE_STATUSES, cutoff, PageRequest.of(0, BATCH_SIZE));

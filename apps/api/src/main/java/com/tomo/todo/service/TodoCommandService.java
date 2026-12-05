@@ -11,11 +11,13 @@ import com.tomo.todo.service.command.CreateTodoCommand;
 import com.tomo.todo.service.command.UpdateTodoCommand;
 import com.tomo.todo.service.command.UpdateTodoCompletionCommand;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -39,17 +41,21 @@ public class TodoCommandService implements CategoryTodoSyncPort, TodoWithdrawalS
 
   private final TodoRepository todoRepository;
   private final TodoAccessService todoAccessService;
+  private final Clock clock;
 
   /**
    * To-do 저장소와 접근 검증 서비스를 주입받는다.
    *
    * @param todoRepository To-do 저장소
    * @param todoAccessService To-do 소유권 및 존재 검증 서비스
+   * @param clock UTC 기준 시계
    */
   @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
-  public TodoCommandService(TodoRepository todoRepository, TodoAccessService todoAccessService) {
+  public TodoCommandService(
+      TodoRepository todoRepository, TodoAccessService todoAccessService, Clock clock) {
     this.todoRepository = todoRepository;
     this.todoAccessService = todoAccessService;
+    this.clock = clock;
   }
 
   /**
@@ -73,7 +79,7 @@ public class TodoCommandService implements CategoryTodoSyncPort, TodoWithdrawalS
   public void createTodo(CreateTodoCommand command) {
     validateCreateCommand(command);
 
-    LocalDateTime createdAt = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
+    LocalDateTime createdAt = now();
     LocalDateTime utcReminderAt = toUtcLocalDateTime(command.reminderAt());
 
     Todo todo =
@@ -85,6 +91,7 @@ public class TodoCommandService implements CategoryTodoSyncPort, TodoWithdrawalS
             command.dueDate(),
             command.estimatedMinutes(),
             utcReminderAt,
+            activationTime(utcReminderAt, createdAt),
             createdAt);
 
     todoRepository.saveAndFlush(todo);
@@ -128,6 +135,12 @@ public class TodoCommandService implements CategoryTodoSyncPort, TodoWithdrawalS
             : existing.getReminderAt();
     LocalDateTime nextUpdatedAt = nextUpdatedAt(existing.getUpdatedAt());
 
+    // 일반 정보 수정 또는 동일 시각 재입력은 기존 예약 활성화 상태를 유지한다.
+    LocalDateTime nextReminderActivatedAt =
+        Objects.equals(existing.getReminderAt(), nextReminderAt)
+            ? existing.getReminderActivatedAt()
+            : existing.getCompletedAt() == null ? activationTime(nextReminderAt, now()) : null;
+
     int updatedCount;
     try {
       updatedCount =
@@ -141,6 +154,7 @@ public class TodoCommandService implements CategoryTodoSyncPort, TodoWithdrawalS
               nextDueDate,
               nextEstimatedMinutes,
               nextReminderAt,
+              nextReminderActivatedAt,
               nextUpdatedAt);
     } catch (DataIntegrityViolationException exception) {
       LOG.debug("To-do 수정 동시 요청 제약 조건 충돌 발생");
@@ -198,6 +212,9 @@ public class TodoCommandService implements CategoryTodoSyncPort, TodoWithdrawalS
 
     LocalDateTime nextUpdatedAt = nextUpdatedAt(existing.getUpdatedAt());
     LocalDateTime nextCompletedAt = command.isCompleted().booleanValue() ? nextUpdatedAt : null;
+    // 완료 취소 후 과거 예약은 소급 발송하지 않는다.
+    LocalDateTime nextReminderActivatedAt =
+        nextCompletedAt == null ? activationTime(existing.getReminderAt(), now()) : null;
 
     int updatedCount =
         todoRepository.updateTodoCompletion(
@@ -205,6 +222,7 @@ public class TodoCommandService implements CategoryTodoSyncPort, TodoWithdrawalS
             command.userId(),
             existing.getUpdatedAt(),
             nextCompletedAt,
+            nextReminderActivatedAt,
             nextUpdatedAt);
     if (updatedCount != 1) {
       LOG.debug("To-do 완료 상태 변경 동시 요청 상태 충돌 발생");
@@ -223,7 +241,7 @@ public class TodoCommandService implements CategoryTodoSyncPort, TodoWithdrawalS
   @Transactional
   public void syncUpdatedCategoryName(
       String userId, String previousCategoryName, String newCategoryName) {
-    LocalDateTime updatedAt = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
+    LocalDateTime updatedAt = now();
     todoRepository.updateCategoryNameByUserIdAndCategoryName(
         userId, previousCategoryName, newCategoryName, updatedAt);
   }
@@ -237,7 +255,7 @@ public class TodoCommandService implements CategoryTodoSyncPort, TodoWithdrawalS
   @Override
   @Transactional
   public void clearDeletedCategoryName(String userId, String deletedCategoryName) {
-    LocalDateTime updatedAt = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
+    LocalDateTime updatedAt = now();
     todoRepository.updateCategoryNameByUserIdAndCategoryName(
         userId, deletedCategoryName, EMPTY_CATEGORY_NAME, updatedAt);
   }
@@ -329,8 +347,16 @@ public class TodoCommandService implements CategoryTodoSyncPort, TodoWithdrawalS
             .truncatedTo(ChronoUnit.MICROS);
   }
 
-  private static LocalDateTime nextUpdatedAt(LocalDateTime previousUpdatedAt) {
-    LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
+  private LocalDateTime now() {
+    return LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
+  }
+
+  private static LocalDateTime activationTime(LocalDateTime reminderAt, LocalDateTime now) {
+    return reminderAt != null && reminderAt.isAfter(now) ? now : null;
+  }
+
+  private LocalDateTime nextUpdatedAt(LocalDateTime previousUpdatedAt) {
+    LocalDateTime now = now();
     if (previousUpdatedAt != null && !now.isAfter(previousUpdatedAt)) {
       return previousUpdatedAt.plusNanos(1000L);
     }

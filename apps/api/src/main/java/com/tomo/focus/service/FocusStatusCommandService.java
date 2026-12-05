@@ -36,6 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** 집중 세션 상태와 회차·시간 구간을 함께 변경하고 활성 상태를 조회한다. */
 @Service
 public class FocusStatusCommandService {
+  static final long RECOVERY_TIMEOUT_SECONDS = 300;
   private static final List<FocusSessionStatus> ACTIVE_STATUSES =
       List.of(
           FocusSessionStatus.FOCUSING,
@@ -108,7 +109,7 @@ public class FocusStatusCommandService {
     List<FocusRound> rounds = timeline.rounds();
     List<FocusInterval> intervals = timeline.intervals();
 
-    if (!now.isBefore(session.getLastSeenAt().plusSeconds(300))) {
+    if (!now.isBefore(session.getLastSeenAt().plusSeconds(RECOVERY_TIMEOUT_SECONDS))) {
       finalizeExpiredSession(session, rounds, intervals, now);
       return ActiveFocusSessionResult.empty();
     }
@@ -154,7 +155,7 @@ public class FocusStatusCommandService {
       throw new IllegalStateException("복구 정산 후보의 소유자가 일치하지 않습니다.");
     }
     LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.MILLIS);
-    if (now.isBefore(session.getLastSeenAt().plusSeconds(300))) {
+    if (now.isBefore(session.getLastSeenAt().plusSeconds(RECOVERY_TIMEOUT_SECONDS))) {
       return false;
     }
     FocusSessionTimeline timeline = loadTimeline(session);
@@ -191,7 +192,7 @@ public class FocusStatusCommandService {
     List<FocusRound> rounds = timeline.rounds();
     List<FocusInterval> intervals = timeline.intervals();
 
-    if (!now.isBefore(session.getLastSeenAt().plusSeconds(300))) {
+    if (!now.isBefore(session.getLastSeenAt().plusSeconds(RECOVERY_TIMEOUT_SECONDS))) {
       return finalizeExpiredSession(session, rounds, intervals, now);
     }
 
@@ -248,7 +249,7 @@ public class FocusStatusCommandService {
     }
 
     LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.MILLIS);
-    if (!now.isBefore(session.getLastSeenAt().plusSeconds(300))) {
+    if (!now.isBefore(session.getLastSeenAt().plusSeconds(RECOVERY_TIMEOUT_SECONDS))) {
       FocusSessionTimeline expiredTimeline = loadTimeline(session);
       finalizeExpiredSession(session, expiredTimeline.rounds(), expiredTimeline.intervals(), now);
       return true;

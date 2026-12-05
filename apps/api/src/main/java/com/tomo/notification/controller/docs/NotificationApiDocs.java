@@ -1,0 +1,442 @@
+package com.tomo.notification.controller.docs;
+
+import com.tomo.common.openapi.OpenApiConfig;
+import com.tomo.common.response.CommonResponse;
+import com.tomo.common.response.ErrorResponse;
+import com.tomo.notification.dto.response.NotificationListResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.MediaType;
+
+/** 알림 조회 및 읽음 처리 API 명세. */
+@Tag(name = "Notification", description = "알림 목록 조회 및 읽음 처리 API")
+public interface NotificationApiDocs {
+  /**
+   * 본인의 유효한 알림을 조회한다.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param type 유형 필터
+   * @param read 읽음 필터
+   * @param page 페이지 번호
+   * @param size 페이지 크기
+   * @param request HTTP 요청
+   * @return 알림 목록 응답
+   */
+  @Operation(
+      summary = "알림 목록 조회",
+      description =
+          """
+          ### 요청 방법
+          - `GET /api/v1/notifications`, Access Token 인증 필수. 사용자 ID는 인증 정보에서만 결정합니다.
+          - type: TODO 또는 SYSTEM, 미전달 시 전체. read: true/false, 미전달 시 전체.
+          - page: 0부터 시작, 기본 0. size: 1~100, 기본 20. 빈 값·중복 파라미터·잘못된 타입·범위 초과는 400입니다.
+
+          ### 처리 및 응답
+          - 본인의 만료되지 않은 알림만 생성 시각과 ID 내림차순으로 조회합니다.
+          - notification은 배열이며 데이터가 없으면 빈 배열입니다. totalElements는 필터 적용 전체 개수입니다.
+          - TODO는 todoId를 반환하고 SYSTEM은 null입니다. 삭제된 To-do도 기존 알림은 유지합니다.
+          - read는 최초 읽음 시각 기록 여부, createdAt은 UTC ISO 8601입니다.
+          - suppressTodoNotification은 복구 기한 내 활성 집중 세션이 있을 때 true입니다. 알림 목록은 유지하되 즉시 노출만 제한합니다. 마지막 접속 시각은 갱신하지 않습니다.
+          - 읽지 않은 알림 감지는 read=false&page=0&size=1을 30초마다 조회하고 totalElements를 사용합니다. 집중 중 필수 시스템 표시에는 type=SYSTEM을 사용합니다.
+
+          ### 오류
+          - 400 INVALID_REQUEST: 잘못된 조회 조건.
+          - 401 INVALID_ACCESS_TOKEN: 인증 실패.
+          - 500 INTERNAL_SERVER_ERROR: 서버 내부 오류.
+          """,
+      security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "성공",
+        useReturnTypeSchema = true,
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+    {
+      "success": true,
+      "data": {
+        "notification": [
+          {
+            "notificationId": 1,
+            "type": "TODO",
+            "title": "To-do 알림",
+            "body": "자료구조 공부 예정 시간입니다.",
+            "todoId": 15,
+            "read": false,
+            "createdAt": "2026-12-05T10:30:00Z"
+          }
+        ],
+        "page": 0,
+        "size": 20,
+        "totalElements": 1,
+        "suppressTodoNotification": false
+      },
+      "meta": {
+        "requestId": "example-request-id",
+        "timestamp": "2026-12-05T10:30:00Z"
+      }
+    }
+    """))),
+    @ApiResponse(
+        responseCode = "400",
+        description = "INVALID_REQUEST",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+    {
+      "success": false,
+      "error": {
+        "code": "INVALID_REQUEST",
+        "message": "요청 필드 또는 도메인 검증 조건이 올바르지 않습니다."
+      },
+      "meta": {
+        "requestId": "example-request-id",
+        "timestamp": "2026-12-05T10:30:00Z"
+      }
+    }
+    """))),
+    @ApiResponse(
+        responseCode = "401",
+        description = "INVALID_ACCESS_TOKEN",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+    {
+      "success": false,
+      "error": {
+        "code": "INVALID_ACCESS_TOKEN",
+        "message": "accessToken이 없거나 형식이 올바르지 않거나 만료·폐기되었습니다."
+      },
+      "meta": {
+        "requestId": "example-request-id",
+        "timestamp": "2026-12-05T10:30:00Z"
+      }
+    }
+    """))),
+    @ApiResponse(
+        responseCode = "500",
+        description = "INTERNAL_SERVER_ERROR",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+    {
+      "success": false,
+      "error": {
+        "code": "INTERNAL_SERVER_ERROR",
+        "message": "서버 처리 중 오류가 발생했습니다."
+      },
+      "meta": {
+        "requestId": "example-request-id",
+        "timestamp": "2026-12-05T10:30:00Z"
+      }
+    }
+    """)))
+  })
+  CommonResponse<NotificationListResponse> getNotifications(
+      @Parameter(hidden = true) String userId,
+      @Parameter(description = "알림 유형", schema = @Schema(allowableValues = {"TODO", "SYSTEM"}))
+          String type,
+      @Parameter(description = "읽음 여부", schema = @Schema(type = "boolean")) String read,
+      @Parameter(
+              description = "페이지 번호",
+              schema = @Schema(type = "integer", minimum = "0", defaultValue = "0"))
+          String page,
+      @Parameter(
+              description = "페이지 크기",
+              schema =
+                  @Schema(type = "integer", minimum = "1", maximum = "100", defaultValue = "20"))
+          String size,
+      @Parameter(hidden = true) HttpServletRequest request);
+
+  /**
+   * 본인의 알림을 읽음 처리한다.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param notificationId 양수 알림 ID
+   * @param request HTTP 요청
+   * @return data 없는 성공 응답
+   */
+  @Operation(
+      summary = "알림 읽음 처리",
+      description =
+          """
+          ### 요청 방법
+          - `PATCH /api/v1/notifications/{notificationId}/read`, Access Token 인증 필수.
+          - notificationId는 양의 Long 정수입니다. 요청 본문은 없습니다.
+
+          ### 처리 기준
+          - 본인의 유효한 알림만 읽음 처리합니다. 이미 읽은 알림은 최초 읽음 시각을 유지하며 200을 반환합니다.
+          - 관련 To-do가 삭제된 경우에도 알림이 유효하면 읽음 처리할 수 있습니다.
+          - 400 INVALID_NOTIFICATION_ID: ID 형식 또는 범위 오류.
+          - 401 INVALID_ACCESS_TOKEN: 인증 실패.
+          - 403 NOTIFICATION_READ_FORBIDDEN: 타인의 유효 알림.
+          - 404 NOTIFICATION_NOT_FOUND: 존재하지 않거나 만료된 알림.
+          - 500 INTERNAL_SERVER_ERROR: 서버 내부 오류.
+          """,
+      security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "성공",
+        useReturnTypeSchema = true,
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+    {
+      "success": true,
+      "meta": {
+        "requestId": "example-request-id",
+        "timestamp": "2026-12-05T10:30:00Z"
+      }
+    }
+    """))),
+    @ApiResponse(
+        responseCode = "400",
+        description = "INVALID_NOTIFICATION_ID",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+    {
+      "success": false,
+      "error": {
+        "code": "INVALID_NOTIFICATION_ID",
+        "message": "notificationId가 올바르지 않거나 유효한 ID 형식이 아닙니다."
+      },
+      "meta": {
+        "requestId": "example-request-id",
+        "timestamp": "2026-12-05T10:30:00Z"
+      }
+    }
+    """))),
+    @ApiResponse(
+        responseCode = "401",
+        description = "INVALID_ACCESS_TOKEN",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+    {
+      "success": false,
+      "error": {
+        "code": "INVALID_ACCESS_TOKEN",
+        "message": "accessToken이 없거나 형식이 올바르지 않거나 만료·폐기되었습니다."
+      },
+      "meta": {
+        "requestId": "example-request-id",
+        "timestamp": "2026-12-05T10:30:00Z"
+      }
+    }
+    """))),
+    @ApiResponse(
+        responseCode = "403",
+        description = "NOTIFICATION_READ_FORBIDDEN",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+    {
+      "success": false,
+      "error": {
+        "code": "NOTIFICATION_READ_FORBIDDEN",
+        "message": "다른 사용자의 알림을 읽음 처리할 권한이 없습니다."
+      },
+      "meta": {
+        "requestId": "example-request-id",
+        "timestamp": "2026-12-05T10:30:00Z"
+      }
+    }
+    """))),
+    @ApiResponse(
+        responseCode = "404",
+        description = "NOTIFICATION_NOT_FOUND",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+    {
+      "success": false,
+      "error": {
+        "code": "NOTIFICATION_NOT_FOUND",
+        "message": "요청한 알림이 존재하지 않습니다."
+      },
+      "meta": {
+        "requestId": "example-request-id",
+        "timestamp": "2026-12-05T10:30:00Z"
+      }
+    }
+    """))),
+    @ApiResponse(
+        responseCode = "500",
+        description = "INTERNAL_SERVER_ERROR",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+    {
+      "success": false,
+      "error": {
+        "code": "INTERNAL_SERVER_ERROR",
+        "message": "서버 처리 중 오류가 발생했습니다."
+      },
+      "meta": {
+        "requestId": "example-request-id",
+        "timestamp": "2026-12-05T10:30:00Z"
+      }
+    }
+    """)))
+  })
+  CommonResponse<Void> markRead(
+      @Parameter(hidden = true) String userId,
+      @Parameter(
+              description = "알림 ID",
+              required = true,
+              schema = @Schema(type = "integer", format = "int64", minimum = "1"))
+          String notificationId,
+      @Parameter(hidden = true) HttpServletRequest request);
+
+  /**
+   * 본인의 모든 유효한 알림을 읽음 처리한다.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param request HTTP 요청
+   * @return data 없는 성공 응답
+   */
+  @Operation(
+      summary = "전체 알림 읽음 처리",
+      description =
+          """
+          ### 요청 방법
+          - `PATCH /api/v1/notifications/read-all`, Access Token 인증 필수. 요청 본문은 없습니다.
+
+          ### 처리 기준
+          - 현재 페이지·필터와 관계없이 본인의 모든 유효 알림을 읽음 처리합니다.
+          - 빈 목록이나 이미 읽은 알림에 대해 반복 요청해도 200을 반환하며 최초 읽음 시각을 유지합니다.
+          - 회원 잠금 이후 생성된 알림은 다음 전체 읽음 요청의 대상입니다.
+          - 401 INVALID_ACCESS_TOKEN: 인증 실패.
+          - 500 INTERNAL_SERVER_ERROR: 서버 내부 오류.
+          """,
+      security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "성공",
+        useReturnTypeSchema = true,
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+    {
+      "success": true,
+      "meta": {
+        "requestId": "example-request-id",
+        "timestamp": "2026-12-05T10:30:00Z"
+      }
+    }
+    """))),
+    @ApiResponse(
+        responseCode = "401",
+        description = "INVALID_ACCESS_TOKEN",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+    {
+      "success": false,
+      "error": {
+        "code": "INVALID_ACCESS_TOKEN",
+        "message": "accessToken이 없거나 형식이 올바르지 않거나 만료·폐기되었습니다."
+      },
+      "meta": {
+        "requestId": "example-request-id",
+        "timestamp": "2026-12-05T10:30:00Z"
+      }
+    }
+    """))),
+    @ApiResponse(
+        responseCode = "500",
+        description = "INTERNAL_SERVER_ERROR",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+    {
+      "success": false,
+      "error": {
+        "code": "INTERNAL_SERVER_ERROR",
+        "message": "서버 처리 중 오류가 발생했습니다."
+      },
+      "meta": {
+        "requestId": "example-request-id",
+        "timestamp": "2026-12-05T10:30:00Z"
+      }
+    }
+    """)))
+  })
+  CommonResponse<Void> markAllRead(
+      @Parameter(hidden = true) String userId,
+      @Parameter(hidden = true) HttpServletRequest request);
+}

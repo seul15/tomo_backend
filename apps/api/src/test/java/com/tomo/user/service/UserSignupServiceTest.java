@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import com.tomo.common.auth.exception.AuthErrorCode;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
+import com.tomo.notification.service.NotificationSettingsAccessService;
 import com.tomo.user.entity.AccountStatus;
 import com.tomo.user.entity.AgreementType;
 import com.tomo.user.entity.DocumentPublicationStatus;
@@ -42,6 +43,7 @@ class UserSignupServiceTest {
   @Mock private DocumentVersionRepository documentVersionRepository;
   @Mock private UserAgreementRepository userAgreementRepository;
   @Mock private NicknameService nicknameService;
+  @Mock private NotificationSettingsAccessService notificationSettingsAccessService;
 
   private static final Clock CLOCK =
       Clock.fixed(Instant.parse("2026-11-29T00:00:00Z"), ZoneOffset.UTC);
@@ -107,6 +109,7 @@ class UserSignupServiceTest {
                 }));
 
     verify(userAgreementRepository).flush();
+    verify(notificationSettingsAccessService).initialize("member");
   }
 
   @Test
@@ -399,6 +402,11 @@ class UserSignupServiceTest {
 
   private UserSignupService service() {
     return new UserSignupService(
-        userRepository, documentVersionRepository, userAgreementRepository, nicknameService, CLOCK);
+        userRepository,
+        documentVersionRepository,
+        userAgreementRepository,
+        nicknameService,
+        CLOCK,
+        notificationSettingsAccessService);
   }
 }

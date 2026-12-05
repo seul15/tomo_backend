@@ -3,6 +3,7 @@ package com.tomo.user.controller.docs;
 import com.tomo.common.openapi.OpenApiConfig;
 import com.tomo.common.response.CommonResponse;
 import com.tomo.common.response.ErrorResponse;
+import com.tomo.user.dto.request.NotificationSettingsUpdateRequest;
 import com.tomo.user.dto.request.SignupProfileRequest;
 import com.tomo.user.dto.request.UserProfileUpdateRequest;
 import com.tomo.user.dto.request.UserWithdrawalRequest;
@@ -425,6 +426,7 @@ public interface UserApiDocs {
                                 - `profileImageUrl`: DB에 저장된 프로필 이미지 URL입니다. 신규 가입 완료 시 이미지 파일을 등록하지 않았다면 서비스 기본 이미지 URL이 저장됩니다. 기존 데이터에 이미지 값이 없는 경우에는 null일 수 있습니다.
                                 - `email`: 소셜 계정에 저장된 이메일입니다.
                                 - `provider`: `GOOGLE` 또는 `KAKAO`입니다.
+                                - `notificationEnabled`: 현재 To-do 알림 수신 설정입니다. 시스템 알림에는 적용하지 않습니다.
                                 - `profileImageUrl`과 `email`은 null일 수 있습니다.
                                 - 응답에는 사용자 ID와 로그인 토큰이 포함되지 않습니다.
 
@@ -460,7 +462,8 @@ public interface UserApiDocs {
                                                               "nickname": "집중토모",
                                                               "profileImageUrl": null,
                                                               "email": "test@google.com",
-                                                              "provider": "GOOGLE"
+                                                              "provider": "GOOGLE",
+                                                              "notificationEnabled": true
                                                             },
                                                             "meta": {
                                                               "requestId": "example-request-id",
@@ -1156,5 +1159,154 @@ public interface UserApiDocs {
       @Parameter(hidden = true) String userId,
       @Parameter(hidden = true) Authentication authentication,
       UserWithdrawalRequest body,
+      @Parameter(hidden = true) HttpServletRequest request);
+
+  /**
+   * 본인의 To-do 알림 수신 설정을 변경한다.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param body 수신 설정 요청
+   * @param request HTTP 요청
+   * @return data 없는 공통 성공 응답
+   */
+  @Operation(
+      summary = "알림 수신 여부 변경",
+      description =
+          """
+          ### 요청 방법
+          - `PATCH /api/v1/users/me/notification-settings`, Access Token 인증 필수.
+          - Content-Type: application/json. 요청 예시: `{"notificationEnabled":false}`.
+          - notificationEnabled는 필수 JSON Boolean입니다. null·문자열·숫자·중복 키·미지원 필드는 거부합니다.
+
+          ### 처리 기준
+          - 신규 가입자는 기본 true이며 본인의 To-do 알림 수신 여부만 변경합니다.
+          - 필수 시스템 알림 및 이미 생성된 알림은 변경하지 않습니다.
+          - false에서 true로 전환해도 지난 예약은 소급하여 생성하지 않습니다.
+          - 동일 설정 반복 요청도 200을 반환하며 수정 시각을 보존합니다.
+          - 변경 결과는 GET /api/v1/users/me에서 조회합니다.
+
+          ### 오류
+          - 400 INVALID_REQUEST: 잘못된 요청 본문.
+          - 401 INVALID_ACCESS_TOKEN: 인증 실패.
+          - 415 INVALID_REQUEST: 지원하지 않는 Content-Type.
+          - 500 INTERNAL_SERVER_ERROR: 서버 내부 오류.
+          """,
+      security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "성공",
+        useReturnTypeSchema = true,
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+    {
+      "success": true,
+      "meta": {
+        "requestId": "example-request-id",
+        "timestamp": "2026-12-05T10:30:00Z"
+      }
+    }
+    """))),
+    @ApiResponse(
+        responseCode = "400",
+        description = "INVALID_REQUEST",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+    {
+      "success": false,
+      "error": {
+        "code": "INVALID_REQUEST",
+        "message": "요청 필드 또는 도메인 검증 조건이 올바르지 않습니다."
+      },
+      "meta": {
+        "requestId": "example-request-id",
+        "timestamp": "2026-12-05T10:30:00Z"
+      }
+    }
+    """))),
+    @ApiResponse(
+        responseCode = "401",
+        description = "INVALID_ACCESS_TOKEN",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+    {
+      "success": false,
+      "error": {
+        "code": "INVALID_ACCESS_TOKEN",
+        "message": "accessToken이 없거나 형식이 올바르지 않거나 만료·폐기되었습니다."
+      },
+      "meta": {
+        "requestId": "example-request-id",
+        "timestamp": "2026-12-05T10:30:00Z"
+      }
+    }
+    """))),
+    @ApiResponse(
+        responseCode = "415",
+        description = "INVALID_REQUEST",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+    {
+      "success": false,
+      "error": {
+        "code": "INVALID_REQUEST",
+        "message": "요청 필드 또는 도메인 검증 조건이 올바르지 않습니다."
+      },
+      "meta": {
+        "requestId": "example-request-id",
+        "timestamp": "2026-12-05T10:30:00Z"
+      }
+    }
+    """))),
+    @ApiResponse(
+        responseCode = "500",
+        description = "INTERNAL_SERVER_ERROR",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+    {
+      "success": false,
+      "error": {
+        "code": "INTERNAL_SERVER_ERROR",
+        "message": "서버 처리 중 오류가 발생했습니다."
+      },
+      "meta": {
+        "requestId": "example-request-id",
+        "timestamp": "2026-12-05T10:30:00Z"
+      }
+    }
+    """)))
+  })
+  CommonResponse<Void> updateNotificationSettings(
+      @Parameter(hidden = true) String userId,
+      NotificationSettingsUpdateRequest body,
       @Parameter(hidden = true) HttpServletRequest request);
 }

@@ -16,6 +16,7 @@ import com.tomo.common.auth.config.SecurityConfig;
 import com.tomo.common.auth.token.AccessTokenProvider;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
+import com.tomo.notification.service.NotificationSettingsAccessService;
 import com.tomo.user.entity.SocialProvider;
 import com.tomo.user.exception.UserErrorCode;
 import com.tomo.user.service.LoginSessionService;
@@ -65,6 +66,7 @@ class UserControllerTest {
   @MockitoBean private UserProfileFacade userProfileFacade;
   @MockitoBean private UserSignupFacade userSignupFacade;
   @MockitoBean private UserWithdrawalFacade userWithdrawalFacade;
+  @MockitoBean private NotificationSettingsAccessService notificationSettingsAccessService;
 
   @Test
   @DisplayName("유효한 JWT로 본인의 계정 및 프로필을 조회한다")
@@ -74,7 +76,8 @@ class UserControllerTest {
     when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
     when(userProfileFacade.getMyProfile(USER_ID))
         .thenReturn(
-            new UserProfileResult("집중토모", IMAGE_URL, "test@google.com", SocialProvider.GOOGLE));
+            new UserProfileResult(
+                "집중토모", IMAGE_URL, "test@google.com", SocialProvider.GOOGLE, true));
 
     // when
     ResultActions result =
@@ -88,6 +91,7 @@ class UserControllerTest {
         .andExpect(jsonPath("$.data.profileImageUrl").value(IMAGE_URL))
         .andExpect(jsonPath("$.data.email").value("test@google.com"))
         .andExpect(jsonPath("$.data.provider").value("GOOGLE"))
+        .andExpect(jsonPath("$.data.notificationEnabled").value(true))
         .andExpect(jsonPath("$.meta.requestId").exists())
         .andExpect(jsonPath("$.meta.timestamp").isNotEmpty())
         .andExpect(jsonPath("$.data.providerSubject").doesNotExist())
@@ -104,7 +108,7 @@ class UserControllerTest {
     String token = accessToken();
     when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
     when(userProfileFacade.getMyProfile(USER_ID))
-        .thenReturn(new UserProfileResult("집중토모", IMAGE_URL, null, SocialProvider.KAKAO));
+        .thenReturn(new UserProfileResult("집중토모", IMAGE_URL, null, SocialProvider.KAKAO, false));
 
     // when
     ResultActions result =
@@ -506,5 +510,58 @@ class UserControllerTest {
       return new AccessTokenProvider(
           Jwts.SIG.HS256.key().build(), Clock.fixed(NOW, ZoneOffset.UTC));
     }
+  }
+
+  @Test
+  @DisplayName("유효한 JWT와 Boolean으로 To-do 알림 수신 설정을 변경한다")
+  void updatesNotificationSettings() throws Exception {
+    // given
+    String token = accessToken();
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+
+    // when
+    ResultActions result =
+        mockMvc.perform(
+            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(
+                    PATH + "/notification-settings")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{\"notificationEnabled\":false}"));
+
+    // then
+    result.andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true));
+    verify(notificationSettingsAccessService).updateEnabled(USER_ID, false);
+  }
+
+  @Test
+  @DisplayName("수신 설정의 문자열·숫자·누락·중복 Boolean을 400으로 거부한다")
+  void rejectsInvalidNotificationSettings() throws Exception {
+    // given
+    String token = accessToken();
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+    String[] invalid = {
+      "{}",
+      "{\"notificationEnabled\":null}",
+      "{\"notificationEnabled\":1}",
+      "{\"notificationEnabled\":\"true\"}",
+      "{\"notificationEnabled\":true,\"notificationEnabled\":false}"
+    };
+
+    for (String body : invalid) {
+      // when
+      ResultActions result =
+          mockMvc.perform(
+              org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(
+                      PATH + "/notification-settings")
+                  .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                  .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                  .content(body));
+
+      // then
+      result
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
+    }
+    org.mockito.Mockito.verifyNoInteractions(notificationSettingsAccessService);
   }
 }

@@ -43,6 +43,9 @@ public class Todo {
   @Column(name = "reminder_at")
   private LocalDateTime reminderAt;
 
+  @Column(name = "reminder_activated_at")
+  private LocalDateTime reminderActivatedAt;
+
   @Column(name = "completed_at")
   private LocalDateTime completedAt;
 
@@ -67,6 +70,7 @@ public class Todo {
    * @param dueDate 마감일
    * @param estimatedMinutes 예상 학습시간(분)
    * @param reminderAt UTC 알림 시각, 미설정 시 null
+   * @param reminderActivatedAt UTC 유효 예약 활성화 시각, 발송 대상이 아니면 null
    * @param createdAt UTC 생성 시각
    */
   public Todo(
@@ -77,6 +81,7 @@ public class Todo {
       LocalDate dueDate,
       int estimatedMinutes,
       LocalDateTime reminderAt,
+      LocalDateTime reminderActivatedAt,
       LocalDateTime createdAt) {
     this.userId = userId;
     this.title = title;
@@ -85,6 +90,7 @@ public class Todo {
     this.dueDate = dueDate;
     this.estimatedMinutes = estimatedMinutes;
     this.reminderAt = reminderAt;
+    this.reminderActivatedAt = reminderActivatedAt;
     this.createdAt = createdAt;
     this.updatedAt = createdAt;
   }
@@ -119,6 +125,10 @@ public class Todo {
 
   public LocalDateTime getReminderAt() {
     return reminderAt;
+  }
+
+  public LocalDateTime getReminderActivatedAt() {
+    return reminderActivatedAt;
   }
 
   public LocalDateTime getCompletedAt() {

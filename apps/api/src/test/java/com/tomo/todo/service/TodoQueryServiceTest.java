@@ -82,6 +82,7 @@ class TodoQueryServiceTest {
             LocalDate.of(2026, 10, 6),
             60,
             LocalDateTime.of(2026, 10, 6, 9, 0, 0),
+            null,
             LocalDateTime.of(2026, 10, 1, 0, 0, 0));
     when(todoAccessService.getOwnedTodo(USER_ID, TODO_ID)).thenReturn(todo);
 
@@ -111,6 +112,7 @@ class TodoQueryServiceTest {
             TodoPriority.MEDIUM,
             LocalDate.of(2026, 10, 6),
             30,
+            null,
             null,
             LocalDateTime.of(2026, 10, 1, 0, 0, 0));
     when(todoAccessService.getOwnedTodo(USER_ID, TODO_ID)).thenReturn(todo);
@@ -154,6 +156,7 @@ class TodoQueryServiceTest {
             LocalDate.of(2026, 10, 6),
             60,
             LocalDateTime.of(2026, 10, 6, 9, 0, 0),
+            null,
             LocalDateTime.of(2026, 10, 1, 0, 0, 0));
     PageRequest pageRequest = PageRequest.of(0, 20);
     when(todoRepository.findTodoListByCreatedAtDesc(USER_ID, null, null, null, pageRequest))
@@ -274,6 +277,7 @@ class TodoQueryServiceTest {
             LocalDate.of(2026, 10, 6),
             60,
             null,
+            null,
             LocalDateTime.of(2026, 10, 1, 0, 0, 0));
     ReflectionTestUtils.setField(todo, "id", TODO_ID);
     when(todoRepository.findCalendarTodos(USER_ID, startDate, endDate)).thenReturn(List.of(todo));
@@ -342,6 +346,7 @@ class TodoQueryServiceTest {
             LocalDate.of(2026, 10, 13),
             60,
             null,
+            null,
             LocalDateTime.of(2026, 10, 13, 0, 0, 0));
     ReflectionTestUtils.setField(activeTodo, "id", 1L);
     Todo deletedTodo =
@@ -352,6 +357,7 @@ class TodoQueryServiceTest {
             TodoPriority.LOW,
             LocalDate.of(2026, 10, 13),
             30,
+            null,
             null,
             LocalDateTime.of(2026, 10, 13, 0, 0, 0));
     ReflectionTestUtils.setField(deletedTodo, "id", 2L);

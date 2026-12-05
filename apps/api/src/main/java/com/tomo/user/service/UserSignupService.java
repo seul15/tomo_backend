@@ -3,6 +3,7 @@ package com.tomo.user.service;
 import com.tomo.common.auth.exception.AuthErrorCode;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
+import com.tomo.notification.service.NotificationSettingsAccessService;
 import com.tomo.user.entity.AccountStatus;
 import com.tomo.user.entity.AgreementType;
 import com.tomo.user.entity.DocumentPublicationStatus;
@@ -31,6 +32,7 @@ public class UserSignupService {
   private final UserAgreementRepository userAgreementRepository;
   private final NicknameService nicknameService;
   private final Clock clock;
+  private final NotificationSettingsAccessService notificationSettingsAccessService;
 
   /**
    * 기존 회원·동의 저장소와 공통 닉네임 검증을 사용한다.
@@ -40,6 +42,7 @@ public class UserSignupService {
    * @param userAgreementRepository 동의 이력 저장소
    * @param nicknameService 공통 닉네임 검증
    * @param clock 서버 기준 시계
+   * @param notificationSettingsAccessService 기본 알림 설정 초기화 계약
    */
   @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
   public UserSignupService(
@@ -47,12 +50,14 @@ public class UserSignupService {
       DocumentVersionRepository documentVersionRepository,
       UserAgreementRepository userAgreementRepository,
       NicknameService nicknameService,
-      Clock clock) {
+      Clock clock,
+      NotificationSettingsAccessService notificationSettingsAccessService) {
     this.userRepository = userRepository;
     this.documentVersionRepository = documentVersionRepository;
     this.userAgreementRepository = userAgreementRepository;
     this.nicknameService = nicknameService;
     this.clock = clock;
+    this.notificationSettingsAccessService = notificationSettingsAccessService;
   }
 
   /**
@@ -73,7 +78,7 @@ public class UserSignupService {
   }
 
   /**
-   * 회원 프로필·약관 이력·활성 상태를 원자적으로 저장한다.
+   * 회원 프로필·약관 이력·활성 상태·기본 알림 설정을 원자적으로 저장한다.
    *
    * <p>Cloudinary 업로드는 호출 전에 완료되어야 한다. 닉네임 중복 조회는 편의 검증이며 최종 동시성 보호는 DB UNIQUE 제약과 사용자 행 잠금으로 수행한다.
    *
@@ -119,6 +124,7 @@ public class UserSignupService {
       }
       userAgreementRepository.saveAll(records);
       userAgreementRepository.flush();
+      notificationSettingsAccessService.initialize(userId);
     } catch (DataIntegrityViolationException exception) {
       if (MySqlDuplicateKeyDetector.isDuplicateKey(exception)) {
         throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);

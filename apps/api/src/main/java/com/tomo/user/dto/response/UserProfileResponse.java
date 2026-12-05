@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param profileImageUrl 프로필 이미지 URL
  * @param email 연결된 이메일
  * @param provider 소셜 인증 제공자
+ * @param notificationEnabled To-do 알림 수신 여부
  */
 @Schema(description = "내 계정 및 프로필 조회 응답")
 public record UserProfileResponse(
@@ -32,7 +33,12 @@ public record UserProfileResponse(
             allowableValues = {"GOOGLE", "KAKAO"},
             example = "GOOGLE",
             requiredMode = Schema.RequiredMode.REQUIRED)
-        String provider) {
+        String provider,
+    @Schema(
+            description = "To-do 알림 수신 여부",
+            example = "true",
+            requiredMode = Schema.RequiredMode.REQUIRED)
+        boolean notificationEnabled) {
 
   /**
    * 서비스 결과를 HTTP 응답으로 변환한다.
@@ -42,6 +48,10 @@ public record UserProfileResponse(
    */
   public static UserProfileResponse from(UserProfileResult result) {
     return new UserProfileResponse(
-        result.nickname(), result.profileImageUrl(), result.email(), result.provider().name());
+        result.nickname(),
+        result.profileImageUrl(),
+        result.email(),
+        result.provider().name(),
+        result.notificationEnabled());
   }
 }

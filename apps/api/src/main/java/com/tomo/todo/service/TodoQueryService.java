@@ -15,12 +15,14 @@ import com.tomo.todo.service.query.TodoCalendarQuery;
 import com.tomo.todo.service.query.TodoListQuery;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
@@ -31,7 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** To-do를 조회한다. */
 @Service
-public class TodoQueryService implements TodoFocusQueryService {
+public class TodoQueryService implements TodoFocusQueryService, TodoReminderQueryService {
   private static final Logger LOG = LoggerFactory.getLogger(TodoQueryService.class);
 
   /** 기본 페이지 번호. */
@@ -217,5 +219,61 @@ public class TodoQueryService implements TodoFocusQueryService {
       return baseDate;
     }
     return null;
+  }
+
+  /**
+   * 유효한 예약 후보를 시각과 ID 기준으로 분할 조회한다.
+   *
+   * @param from UTC 범위 하한
+   * @param to UTC 범위 상한
+   * @param afterAt 직전 예약 시각
+   * @param afterId 직전 To-do ID
+   * @param limit 최대 후보 수
+   * @return 예약 후보 목록
+   */
+  @Override
+  @Transactional(readOnly = true)
+  public List<ReminderCandidate> findReminderCandidates(
+      LocalDateTime from, LocalDateTime to, LocalDateTime afterAt, Long afterId, int limit) {
+    return todoRepository
+        .findReminderCandidates(from, to, afterAt, afterId, PageRequest.of(0, limit))
+        .stream()
+        .map(TodoQueryService::toReminderCandidate)
+        .toList();
+  }
+
+  /**
+   * 사용자 행 잠금 후 현재 To-do와 예약 상태를 재검증한다.
+   *
+   * @param userId 사용자 ID
+   * @param todoId To-do ID
+   * @param from UTC 범위 하한
+   * @param to UTC 범위 상한
+   * @return 유효한 현재 예약
+   */
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<ReminderCandidate> findEligibleReminder(
+      String userId, Long todoId, LocalDateTime from, LocalDateTime to) {
+    return todoRepository
+        .findByIdAndUserIdAndDeletedAtIsNull(todoId, userId)
+        .filter(
+            todo ->
+                todo.getCompletedAt() == null
+                    && todo.getReminderAt() != null
+                    && todo.getReminderActivatedAt() != null
+                    && todo.getReminderActivatedAt().isBefore(todo.getReminderAt())
+                    && !todo.getReminderAt().isBefore(from)
+                    && !todo.getReminderAt().isAfter(to))
+        .map(TodoQueryService::toReminderCandidate);
+  }
+
+  private static ReminderCandidate toReminderCandidate(Todo todo) {
+    return new ReminderCandidate(
+        todo.getId(),
+        todo.getUserId(),
+        todo.getTitle(),
+        todo.getReminderAt(),
+        todo.getReminderActivatedAt());
   }
 }

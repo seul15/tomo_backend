@@ -2,6 +2,7 @@ package com.tomo.user.service;
 
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
+import com.tomo.notification.service.NotificationSettingsAccessService;
 import com.tomo.user.service.model.SocialIdentityDetails;
 import com.tomo.user.service.model.UserProfileDetails;
 import com.tomo.user.service.model.UserProfileResult;
@@ -20,6 +21,7 @@ public class UserProfileFacade {
   private final SocialIdentityQueryService socialIdentityQueryService;
   private final UserCommandService userCommandService;
   private final ProfileImageService profileImageService;
+  private final NotificationSettingsAccessService notificationSettingsAccessService;
 
   /**
    * 프로필 조회·수정 및 외부 이미지 처리에 필요한 서비스를 주입받는다.
@@ -28,17 +30,20 @@ public class UserProfileFacade {
    * @param socialIdentityQueryService 소셜 계정 조회 서비스
    * @param userCommandService 회원 프로필 변경 서비스
    * @param profileImageService 프로필 이미지 검증·업로드 서비스
+   * @param notificationSettingsAccessService 수신 설정 조회 계약
    */
   @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
   public UserProfileFacade(
       UserProfileQueryService userProfileQueryService,
       SocialIdentityQueryService socialIdentityQueryService,
       UserCommandService userCommandService,
-      ProfileImageService profileImageService) {
+      ProfileImageService profileImageService,
+      NotificationSettingsAccessService notificationSettingsAccessService) {
     this.userProfileQueryService = userProfileQueryService;
     this.socialIdentityQueryService = socialIdentityQueryService;
     this.userCommandService = userCommandService;
     this.profileImageService = profileImageService;
+    this.notificationSettingsAccessService = notificationSettingsAccessService;
   }
 
   /**
@@ -54,7 +59,11 @@ public class UserProfileFacade {
     SocialIdentityDetails social = socialIdentityQueryService.getProfileDetailsByUserId(userId);
 
     return new UserProfileResult(
-        profile.nickname(), profile.profileImageUrl(), social.email(), social.provider());
+        profile.nickname(),
+        profile.profileImageUrl(),
+        social.email(),
+        social.provider(),
+        notificationSettingsAccessService.isEnabled(userId));
   }
 
   /**

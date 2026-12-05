@@ -64,6 +64,7 @@ public interface TodoRepository extends JpaRepository<Todo, Long> {
    * @param dueDate 변경할 마감일
    * @param estimatedMinutes 변경할 예상 학습시간(분)
    * @param reminderAt 변경할 알림 시각(UTC)
+   * @param reminderActivatedAt 유효한 예약 활성화 시각(UTC)
    * @param updatedAt 새 수정 시각(UTC)
    * @return 갱신된 DB 행 수
    */
@@ -72,6 +73,7 @@ public interface TodoRepository extends JpaRepository<Todo, Long> {
       "update Todo t set t.title = :title, t.categoryName = :categoryName, "
           + "t.priority = :priority, t.dueDate = :dueDate, "
           + "t.estimatedMinutes = :estimatedMinutes, t.reminderAt = :reminderAt, "
+          + "t.reminderActivatedAt = :reminderActivatedAt, "
           + "t.updatedAt = :updatedAt "
           + "where t.id = :todoId and t.userId = :userId "
           + "and t.deletedAt is null and t.updatedAt = :previousUpdatedAt")
@@ -85,6 +87,7 @@ public interface TodoRepository extends JpaRepository<Todo, Long> {
       @Param("dueDate") LocalDate dueDate,
       @Param("estimatedMinutes") int estimatedMinutes,
       @Param("reminderAt") LocalDateTime reminderAt,
+      @Param("reminderActivatedAt") LocalDateTime reminderActivatedAt,
       @Param("updatedAt") LocalDateTime updatedAt);
 
   /**
@@ -116,12 +119,14 @@ public interface TodoRepository extends JpaRepository<Todo, Long> {
    * @param userId 소유자 식별자
    * @param previousUpdatedAt 변경 전 수정 시각(UTC)
    * @param completedAt 변경할 완료 시각(UTC, 완료 해제 시 null)
+   * @param reminderActivatedAt 변경할 예약 활성화 시각(UTC)
    * @param updatedAt 새 수정 시각(UTC)
    * @return 갱신된 DB 행 수
    */
   @Modifying(flushAutomatically = true, clearAutomatically = true)
   @Query(
-      "update Todo t set t.completedAt = :completedAt, t.updatedAt = :updatedAt "
+      "update Todo t set t.completedAt = :completedAt, t.updatedAt = :updatedAt, "
+          + "t.reminderActivatedAt = :reminderActivatedAt "
           + "where t.id = :todoId and t.userId = :userId "
           + "and t.deletedAt is null and t.updatedAt = :previousUpdatedAt")
   int updateTodoCompletion(
@@ -129,6 +134,7 @@ public interface TodoRepository extends JpaRepository<Todo, Long> {
       @Param("userId") String userId,
       @Param("previousUpdatedAt") LocalDateTime previousUpdatedAt,
       @Param("completedAt") LocalDateTime completedAt,
+      @Param("reminderActivatedAt") LocalDateTime reminderActivatedAt,
       @Param("updatedAt") LocalDateTime updatedAt);
 
   /**
@@ -285,4 +291,28 @@ public interface TodoRepository extends JpaRepository<Todo, Long> {
       @Param("userId") String userId,
       @Param("startDate") LocalDate startDate,
       @Param("endDate") LocalDate endDate);
+
+  /**
+   * 활성화된 미완료·미삭제 예약 후보를 시각과 ID 순서로 조회한다.
+   *
+   * @param from UTC 범위 하한
+   * @param to UTC 범위 상한
+   * @param afterAt 직전 예약 시각, 최초 조회는 null
+   * @param afterId 직전 To-do ID, 최초 조회는 null
+   * @param pageable 최대 조회 건수
+   * @return 예약 후보 목록
+   */
+  @Query(
+      "select t from Todo t where t.deletedAt is null and t.completedAt is null "
+          + "and t.reminderActivatedAt is not null and t.reminderActivatedAt < t.reminderAt "
+          + "and t.reminderAt >= :windowStart and t.reminderAt <= :windowEnd "
+          + "and (:afterAt is null or t.reminderAt > :afterAt "
+          + "or (t.reminderAt = :afterAt and t.id > :afterId)) "
+          + "order by t.reminderAt asc, t.id asc")
+  List<Todo> findReminderCandidates(
+      @Param("windowStart") LocalDateTime from,
+      @Param("windowEnd") LocalDateTime to,
+      @Param("afterAt") LocalDateTime afterAt,
+      @Param("afterId") Long afterId,
+      Pageable pageable);
 }

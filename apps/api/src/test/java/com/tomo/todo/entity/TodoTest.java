@@ -16,7 +16,15 @@ class TodoTest {
     // when
     Todo todo =
         new Todo(
-            "owner", "자료구조", "전공", TodoPriority.HIGH, LocalDate.of(2026, 11, 14), 60, null, now);
+            "owner",
+            "자료구조",
+            "전공",
+            TodoPriority.HIGH,
+            LocalDate.of(2026, 11, 14),
+            60,
+            null,
+            null,
+            now);
     // then
     assertThat(todo.getCompletedAt()).isNull();
     assertThat(todo.getDeletedAt()).isNull();
@@ -37,6 +45,7 @@ class TodoTest {
             TodoPriority.HIGH,
             LocalDate.of(2026, 11, 14),
             1,
+            null,
             null,
             LocalDateTime.of(2026, 11, 13, 12, 0));
     // then

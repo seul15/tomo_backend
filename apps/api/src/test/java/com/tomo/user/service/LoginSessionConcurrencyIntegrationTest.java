@@ -33,6 +33,12 @@ import com.tomo.focus.service.FocusQueryService;
 import com.tomo.focus.service.FocusSessionOutboxPublisher;
 import com.tomo.focus.service.command.StartFocusSessionCommand;
 import com.tomo.integration.redis.RedisStringClient;
+import com.tomo.notification.entity.NotificationSettings;
+import com.tomo.notification.repository.NotificationSettingsRepository;
+import com.tomo.notification.service.NotificationFacade;
+import com.tomo.notification.service.NotificationService;
+import com.tomo.notification.service.NotificationSettingsService;
+import com.tomo.notification.service.NotificationWithdrawalService;
 import com.tomo.retrospective.entity.FocusDistractionCode;
 import com.tomo.retrospective.repository.FocusReflectionRepository;
 import com.tomo.retrospective.repository.ReflectionDistractionRepository;
@@ -117,6 +123,9 @@ import org.testcontainers.utility.DockerImageName;
   LoginSessionService.class,
   UserCommandService.class,
   UserProfileFacade.class,
+  NotificationFacade.class,
+  NotificationService.class,
+  NotificationSettingsService.class,
   UserProfileQueryService.class,
   SocialIdentityQueryService.class,
   SocialAccountService.class,
@@ -156,6 +165,8 @@ class LoginSessionConcurrencyIntegrationTest {
   @Autowired private UserCommandService userCommandService;
   @Autowired private SocialAccountService socialAccountService;
   @Autowired private UserProfileFacade userProfileFacade;
+  @Autowired private NotificationSettingsRepository notificationSettingsRepository;
+  @Autowired private NotificationWithdrawalService notificationWithdrawalService;
   @Autowired private CategoryCommandService categoryCommandService;
   @Autowired private CategoryRepository categoryRepository;
   @Autowired private TodoCommandService todoCommandService;
@@ -186,7 +197,6 @@ class LoginSessionConcurrencyIntegrationTest {
   private String initialRefreshToken;
   private String createdFocusId;
   private final AtomicLong additionalSessionId = new AtomicLong();
-  ;
 
   @BeforeAll
   static void initializeRedis() {
@@ -246,6 +256,7 @@ class LoginSessionConcurrencyIntegrationTest {
                 .executeUpdate());
 
     LocalDateTime issuedAt = LocalDateTime.ofInstant(now, ZoneOffset.UTC);
+    notificationSettingsRepository.saveAndFlush(new NotificationSettings(userId, "1", issuedAt));
     LocalDateTime expiresAt = issuedAt.plusDays(2);
     LoginSession session =
         loginSessionRepository.saveAndFlush(new LoginSession(userId, issuedAt, expiresAt));
@@ -272,6 +283,7 @@ class LoginSessionConcurrencyIntegrationTest {
             if (createdFocusId != null && !sessionIds.contains(createdFocusId)) {
               outboxRepository.deleteAllBySessionIds(List.of(createdFocusId));
             }
+            notificationWithdrawalService.deleteAllByUserId(userId);
             todoRepository.deleteAllByUserId(userId);
             categoryRepository.deleteAllByUserId(userId);
             socialIdentityRepository.deleteAllByUserId(userId);
@@ -733,6 +745,7 @@ class LoginSessionConcurrencyIntegrationTest {
         facade,
         retrospectiveCommandService,
         focusCommandService,
+        notificationWithdrawalService,
         todoCommandService,
         categoryDeletion,
         lockClient,
@@ -776,7 +789,8 @@ class LoginSessionConcurrencyIntegrationTest {
     Category category = categoryRepository.saveAndFlush(new Category(userId, "전공"));
     Todo todo =
         todoRepository.saveAndFlush(
-            new Todo(userId, "학습", "전공", TodoPriority.HIGH, now.toLocalDate(), 60, null, now));
+            new Todo(
+                userId, "학습", "전공", TodoPriority.HIGH, now.toLocalDate(), 60, null, null, now));
     String focusId = prepareStoppedFocus(todo.getId());
     long roundId =
         focusRoundRepository.findAllBySessionIdOrderByRoundNoAsc(focusId).getFirst().getId();

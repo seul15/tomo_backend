@@ -661,4 +661,25 @@ class FocusQueryServiceTest {
     ReflectionTestUtils.setField(interval, "endedAt", endedAt);
     return interval;
   }
+
+  @Test
+  @DisplayName("알림 노출 제한은 집중 세션 복구 기한을 조회만 하고 회차나 구간을 변경하지 않는다")
+  void queriesNotificationSuppressionWithoutUpdatingSession() {
+    // given
+    LocalDateTime now = LocalDateTime.now(FIXED_CLOCK);
+    LocalDateTime cutoff = now.minusSeconds(300);
+    when(focusSessionRepository.existsByUserIdAndStatusNotInAndLastSeenAtGreaterThan(
+            USER_ID, TERMINAL_STATUSES, cutoff))
+        .thenReturn(true);
+
+    // when
+    boolean suppressed = service.suppressTodoNotification(USER_ID, now);
+
+    // then
+    assertThat(suppressed).isTrue();
+    verify(focusSessionRepository)
+        .existsByUserIdAndStatusNotInAndLastSeenAtGreaterThan(USER_ID, TERMINAL_STATUSES, cutoff);
+    org.mockito.Mockito.verifyNoMoreInteractions(focusSessionRepository);
+    verifyNoInteractions(focusRoundRepository, focusIntervalRepository);
+  }
 }

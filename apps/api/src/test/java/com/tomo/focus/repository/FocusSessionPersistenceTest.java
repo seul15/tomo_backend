@@ -234,6 +234,7 @@ class FocusSessionPersistenceTest {
             LocalDate.now(),
             30,
             null,
+            null,
             LocalDateTime.now(ZoneOffset.UTC));
     entityManager.persist(todo);
     FocusSession session =
@@ -277,6 +278,7 @@ class FocusSessionPersistenceTest {
             TodoPriority.MEDIUM,
             LocalDate.now(),
             30,
+            null,
             null,
             LocalDateTime.now(ZoneOffset.UTC));
     entityManager.persist(todo);
@@ -401,6 +403,7 @@ class FocusSessionPersistenceTest {
             LocalDate.of(2026, 10, 13),
             60,
             null,
+            null,
             baseUtc);
     Todo deletedTodo =
         new Todo(
@@ -410,6 +413,7 @@ class FocusSessionPersistenceTest {
             TodoPriority.MEDIUM,
             LocalDate.of(2026, 10, 13),
             30,
+            null,
             null,
             baseUtc);
     entityManager.persist(activeTodo);
@@ -586,6 +590,7 @@ class FocusSessionPersistenceTest {
             TodoPriority.HIGH,
             LocalDate.of(2026, 10, 6),
             60,
+            null,
             null,
             startedAt);
     entityManager.persist(todo);

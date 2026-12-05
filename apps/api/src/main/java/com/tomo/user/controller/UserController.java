@@ -5,7 +5,9 @@ import com.tomo.common.auth.token.AccessTokenClaims;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.common.response.CommonResponse;
+import com.tomo.notification.service.NotificationSettingsAccessService;
 import com.tomo.user.controller.docs.UserApiDocs;
+import com.tomo.user.dto.request.NotificationSettingsUpdateRequest;
 import com.tomo.user.dto.request.SignupProfileRequest;
 import com.tomo.user.dto.request.UserProfileUpdateRequest;
 import com.tomo.user.dto.request.UserWithdrawalRequest;
@@ -45,6 +47,7 @@ public class UserController implements UserApiDocs {
   private final UserProfileFacade userProfileFacade;
   private final UserSignupFacade userSignupFacade;
   private final UserWithdrawalFacade userWithdrawalFacade;
+  private final NotificationSettingsAccessService notificationSettingsAccessService;
 
   /**
    * 프로필 조회, 최초 회원가입 및 회원 변경 Facade를 주입받는다.
@@ -52,14 +55,17 @@ public class UserController implements UserApiDocs {
    * @param userProfileFacade 프로필 조회·수정 Facade
    * @param userSignupFacade 가입 완료 Facade
    * @param userWithdrawalFacade 회원 탈퇴 Facade
+   * @param notificationSettingsAccessService 알림 수신 설정 계약
    */
   public UserController(
       UserProfileFacade userProfileFacade,
       UserSignupFacade userSignupFacade,
-      UserWithdrawalFacade userWithdrawalFacade) {
+      UserWithdrawalFacade userWithdrawalFacade,
+      NotificationSettingsAccessService notificationSettingsAccessService) {
     this.userProfileFacade = userProfileFacade;
     this.userSignupFacade = userSignupFacade;
     this.userWithdrawalFacade = userWithdrawalFacade;
+    this.notificationSettingsAccessService = notificationSettingsAccessService;
   }
 
   /**
@@ -140,6 +146,31 @@ public class UserController implements UserApiDocs {
     String nickname = profileRequest == null ? null : profileRequest.nickname();
     boolean resetImage = profileRequest != null && profileRequest.shouldResetImage();
     userProfileFacade.updateProfile(userId, nickname, resetImage, toUploadFile(file, request));
+    return CommonResponse.successWithoutData(request.getRequestId());
+  }
+
+  /**
+   * 본인의 To-do 알림 수신 설정을 변경한다.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param body 수신 설정 변경 요청
+   * @param request HTTP 요청
+   * @return data 없는 공통 성공 응답
+   * @throws BusinessException 요청 본문 또는 회원 상태가 유효하지 않은 경우
+   */
+  @Override
+  @PatchMapping(
+      value = "/me/notification-settings",
+      consumes = MediaType.APPLICATION_JSON_VALUE,
+      produces = MediaType.APPLICATION_JSON_VALUE)
+  public CommonResponse<Void> updateNotificationSettings(
+      @AuthenticationPrincipal String userId,
+      @RequestBody NotificationSettingsUpdateRequest body,
+      HttpServletRequest request) {
+    if (body == null) {
+      throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
+    }
+    notificationSettingsAccessService.updateEnabled(userId, body.notificationEnabled());
     return CommonResponse.successWithoutData(request.getRequestId());
   }
 

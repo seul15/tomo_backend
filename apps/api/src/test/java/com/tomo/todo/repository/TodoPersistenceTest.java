@@ -41,6 +41,7 @@ class TodoPersistenceTest {
                 LocalDate.of(2026, 11, 14),
                 60,
                 now.plusHours(1),
+                now,
                 now));
     entityManager.flush();
     entityManager.clear();
@@ -54,6 +55,7 @@ class TodoPersistenceTest {
     assertThat(found.getCategoryName()).isEqualTo("전공");
     assertThat(found.getPriority()).isEqualTo(TodoPriority.HIGH);
     assertThat(found.getReminderAt()).isEqualTo(now.plusHours(1));
+    assertThat(found.getReminderActivatedAt()).isEqualTo(now);
     assertThat(found.getDueDate()).isEqualTo(LocalDate.of(2026, 11, 14));
     assertThat(found.getEstimatedMinutes()).isEqualTo(60);
     assertThat(todoRepository.findByIdAndUserIdAndDeletedAtIsNull(saved.getId(), "other"))
@@ -78,6 +80,7 @@ class TodoPersistenceTest {
                 TodoPriority.LOW,
                 LocalDate.of(2026, 11, 14),
                 30,
+                null,
                 null,
                 now));
     entityManager

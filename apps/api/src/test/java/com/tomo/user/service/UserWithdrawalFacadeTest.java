@@ -15,6 +15,7 @@ import com.tomo.common.auth.exception.AuthErrorCode;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.focus.service.FocusWithdrawalService;
+import com.tomo.notification.service.NotificationWithdrawalService;
 import com.tomo.retrospective.service.RetrospectiveWithdrawalService;
 import com.tomo.todo.service.TodoWithdrawalService;
 import com.tomo.user.entity.SocialProvider;
@@ -51,6 +52,7 @@ class UserWithdrawalFacadeTest {
   @Mock private LoginSessionFacade loginSessionFacade;
   @Mock private RetrospectiveWithdrawalService retrospectiveWithdrawalService;
   @Mock private FocusWithdrawalService focusWithdrawalService;
+  @Mock private NotificationWithdrawalService notificationWithdrawalService;
   @Mock private TodoWithdrawalService todoWithdrawalService;
   @Mock private CategoryWithdrawalService categoryWithdrawalService;
   @Mock private RedissonClient redissonClient;
@@ -70,6 +72,7 @@ class UserWithdrawalFacadeTest {
             loginSessionFacade,
             retrospectiveWithdrawalService,
             focusWithdrawalService,
+            notificationWithdrawalService,
             todoWithdrawalService,
             categoryWithdrawalService,
             redissonClient,
@@ -104,6 +107,7 @@ class UserWithdrawalFacadeTest {
             loginSessionService,
             retrospectiveWithdrawalService,
             focusWithdrawalService,
+            notificationWithdrawalService,
             todoWithdrawalService,
             categoryWithdrawalService,
             socialAccountService,
@@ -115,6 +119,7 @@ class UserWithdrawalFacadeTest {
     order.verify(focusWithdrawalService).findSessionIdsForWithdrawal(USER_ID);
     order.verify(retrospectiveWithdrawalService).deleteBySessionIds(List.of("session_1"));
     order.verify(focusWithdrawalService).deleteAllByUserId(USER_ID);
+    order.verify(notificationWithdrawalService).deleteAllByUserId(USER_ID);
     order.verify(todoWithdrawalService).deleteAllByUserId(USER_ID);
     order.verify(categoryWithdrawalService).deleteAllByUserId(USER_ID);
     order.verify(socialAccountService).removeForWithdrawal(USER_ID);

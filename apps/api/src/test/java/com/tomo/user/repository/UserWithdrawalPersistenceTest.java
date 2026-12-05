@@ -9,6 +9,7 @@ import com.tomo.category.entity.Category;
 import com.tomo.category.repository.CategoryRepository;
 import com.tomo.category.service.CategoryCommandService;
 import com.tomo.common.auth.exception.AuthErrorCode;
+import com.tomo.common.auth.session.ActiveUserWriteLock;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.focus.entity.FocusSessionOutbox;
 import com.tomo.focus.entity.FocusSessionOutboxEventType;
@@ -19,6 +20,13 @@ import com.tomo.focus.repository.FocusSessionRepository;
 import com.tomo.focus.service.FocusCommandService;
 import com.tomo.focus.service.FocusSessionOutboxPublisher;
 import com.tomo.focus.service.command.StartFocusSessionCommand;
+import com.tomo.notification.entity.Notification;
+import com.tomo.notification.entity.NotificationSettings;
+import com.tomo.notification.entity.NotificationType;
+import com.tomo.notification.repository.NotificationRepository;
+import com.tomo.notification.repository.NotificationSettingsRepository;
+import com.tomo.notification.service.NotificationService;
+import com.tomo.notification.service.NotificationSettingsService;
 import com.tomo.retrospective.entity.FocusDistractionCode;
 import com.tomo.retrospective.entity.FocusReflection;
 import com.tomo.retrospective.entity.ReflectionDistraction;
@@ -72,6 +80,8 @@ class UserWithdrawalPersistenceTest {
   @Autowired private DocumentVersionRepository documentVersionRepository;
   @Autowired private CategoryRepository categoryRepository;
   @Autowired private TodoRepository todoRepository;
+  @Autowired private NotificationRepository notificationRepository;
+  @Autowired private NotificationSettingsRepository notificationSettingsRepository;
   @Autowired private FocusSessionRepository focusSessionRepository;
   @Autowired private FocusRoundRepository focusRoundRepository;
   @Autowired private FocusIntervalRepository focusIntervalRepository;
@@ -94,14 +104,40 @@ class UserWithdrawalPersistenceTest {
     Category otherCategory = categoryRepository.saveAndFlush(new Category(otherId, "전공"));
     Todo todo =
         todoRepository.saveAndFlush(
-            new Todo(userId, "학습", "전공", TodoPriority.HIGH, NOW.toLocalDate(), 60, null, NOW));
+            new Todo(
+                userId, "학습", "전공", TodoPriority.HIGH, NOW.toLocalDate(), 60, null, null, NOW));
     Todo deleted =
-        new Todo(userId, "삭제한 학습", "전공", TodoPriority.HIGH, NOW.toLocalDate(), 60, null, NOW);
+        new Todo(userId, "삭제한 학습", "전공", TodoPriority.HIGH, NOW.toLocalDate(), 60, null, null, NOW);
     ReflectionTestUtils.setField(deleted, "deletedAt", NOW);
     todoRepository.saveAndFlush(deleted);
     Todo otherTodo =
         todoRepository.saveAndFlush(
-            new Todo(otherId, "유지 학습", "전공", TodoPriority.HIGH, NOW.toLocalDate(), 60, null, NOW));
+            new Todo(
+                otherId, "유지 학습", "전공", TodoPriority.HIGH, NOW.toLocalDate(), 60, null, null, NOW));
+    Notification ownedNotification =
+        notificationRepository.saveAndFlush(
+            new Notification(
+                userId,
+                NotificationType.TODO_REMINDER,
+                "To-do 알림",
+                "학습 예정 시간입니다.",
+                todo.getId(),
+                NOW,
+                NOW,
+                NOW.plusDays(30)));
+    Notification otherNotification =
+        notificationRepository.saveAndFlush(
+            new Notification(
+                otherId,
+                NotificationType.TODO_REMINDER,
+                "To-do 알림",
+                "유지 학습 예정 시간입니다.",
+                otherTodo.getId(),
+                NOW,
+                NOW,
+                NOW.plusDays(30)));
+    notificationSettingsRepository.saveAndFlush(new NotificationSettings(userId, "1", NOW));
+    notificationSettingsRepository.saveAndFlush(new NotificationSettings(otherId, "0", NOW));
     DocumentVersion document = documentVersionRepository.findAll().getFirst();
     long documentId = document.getId();
     userAgreementRepository.saveAndFlush(
@@ -149,7 +185,7 @@ class UserWithdrawalPersistenceTest {
     RetrospectiveCommandService retrospectiveService =
         new RetrospectiveCommandService(reflectionRepository, distractionRepository, CLOCK);
     TodoCommandService todoService =
-        new TodoCommandService(todoRepository, new TodoAccessService(todoRepository));
+        new TodoCommandService(todoRepository, new TodoAccessService(todoRepository), CLOCK);
     CategoryCommandService categoryService =
         new CategoryCommandService(categoryRepository, todoService);
     SocialAccountService accountService =
@@ -161,6 +197,11 @@ class UserWithdrawalPersistenceTest {
         sessionService.invalidateAllForWithdrawal(userId, sessionId);
     retrospectiveService.deleteBySessionIds(focusService.findSessionIdsForWithdrawal(userId));
     focusService.deleteAllByUserId(userId);
+    new NotificationService(notificationRepository, mock(ActiveUserWriteLock.class), CLOCK)
+        .deleteAllByUserId(userId);
+    new NotificationSettingsService(
+            notificationSettingsRepository, mock(ActiveUserWriteLock.class), CLOCK)
+        .deleteAllByUserId(userId);
     todoService.deleteAllByUserId(userId);
     categoryService.deleteAllByUserId(userId);
     accountService.removeForWithdrawal(userId);
@@ -179,6 +220,10 @@ class UserWithdrawalPersistenceTest {
     assertThat(socialIdentityRepository.findByUserId(userId)).isEmpty();
     assertThat(userAgreementRepository.findByUserId(userId)).isEmpty();
     assertThat(documentVersionRepository.existsById(documentId)).isTrue();
+    assertThat(notificationRepository.findById(ownedNotification.getId())).isEmpty();
+    assertThat(notificationSettingsRepository.findById(userId)).isEmpty();
+    assertThat(notificationRepository.findById(otherNotification.getId())).isPresent();
+    assertThat(notificationSettingsRepository.findById(otherId)).isPresent();
     assertThat(todoRepository.findById(todo.getId())).isEmpty();
     assertThat(todoRepository.findById(deleted.getId())).isEmpty();
     assertThat(categoryRepository.findById(ownedCategory.getId())).isEmpty();

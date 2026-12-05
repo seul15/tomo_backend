@@ -1,0 +1,135 @@
+package com.tomo.notification.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.tomo.common.auth.session.ActiveUserWriteLock;
+import com.tomo.common.exception.BusinessException;
+import com.tomo.common.exception.CommonErrorCode;
+import com.tomo.notification.entity.NotificationSettings;
+import com.tomo.notification.repository.NotificationSettingsRepository;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+class NotificationSettingsServiceTest {
+  private static final String USER_ID = "user-id";
+  private static final Clock CLOCK =
+      Clock.fixed(Instant.parse("2026-12-05T10:30:00Z"), ZoneOffset.UTC);
+  private static final LocalDateTime NOW = LocalDateTime.now(CLOCK);
+  @Mock private NotificationSettingsRepository repository;
+  @Mock private ActiveUserWriteLock activeUserWriteLock;
+  private NotificationSettingsService service;
+
+  @BeforeEach
+  void setUp() {
+    service = new NotificationSettingsService(repository, activeUserWriteLock, CLOCK);
+  }
+
+  @Test
+  @DisplayName("가입 시 누락된 수신 설정은 기본 ON으로 초기화한다")
+  void initializesDefaultEnabled() {
+    // when
+    service.initialize(USER_ID);
+
+    // then
+    ArgumentCaptor<NotificationSettings> captor =
+        ArgumentCaptor.forClass(NotificationSettings.class);
+    verify(repository).saveAndFlush(captor.capture());
+    assertThat(captor.getValue().getTodoEnabledYn()).isEqualTo("1");
+    assertThat(captor.getValue().getUpdatedAt()).isEqualTo(NOW);
+  }
+
+  @Test
+  @DisplayName("기존 설정이 있으면 초기화 과정에서 덮어쓰지 않는다")
+  void keepsExistingSettings() {
+    // given
+    when(repository.existsById(USER_ID)).thenReturn(true);
+
+    // when
+    service.initialize(USER_ID);
+
+    // then
+    verify(repository, never()).saveAndFlush(any(NotificationSettings.class));
+  }
+
+  @Test
+  @DisplayName("수신 설정을 변경하면 사용자 행 잠금 이후 변경값과 UTC 시각을 저장한다")
+  void changesSettings() {
+    // given
+    when(repository.findById(USER_ID))
+        .thenReturn(Optional.of(new NotificationSettings(USER_ID, "1", NOW.minusMinutes(1))));
+    when(repository.updateEnabled(USER_ID, "0", NOW)).thenReturn(1);
+
+    // when
+    service.updateEnabled(USER_ID, false);
+
+    // then
+    verify(activeUserWriteLock).requireActiveUser(USER_ID);
+    verify(repository).updateEnabled(USER_ID, "0", NOW);
+  }
+
+  @Test
+  @DisplayName("같은 수신 설정을 다시 요청하면 수정 시각을 갱신하지 않는다")
+  void sameSettingIsIdempotent() {
+    // given
+    when(repository.findById(USER_ID))
+        .thenReturn(Optional.of(new NotificationSettings(USER_ID, "1", NOW.minusMinutes(1))));
+
+    // when
+    service.updateEnabled(USER_ID, true);
+
+    // then
+    verify(repository, never()).updateEnabled(any(), any(), any());
+  }
+
+  @ParameterizedTest
+  @CsvSource({"1,-1,true", "1,0,false", "1,1,false", "0,-1,false"})
+  @DisplayName("예약 시각 이전부터 수신 ON을 유지한 경우에만 발송한다")
+  void checksReminderEligibility(String enabled, int seconds, boolean expected) {
+    // given
+    when(repository.findById(USER_ID))
+        .thenReturn(
+            Optional.of(new NotificationSettings(USER_ID, enabled, NOW.plusSeconds(seconds))));
+
+    // when
+    boolean eligible = service.isEnabledForReminder(USER_ID, NOW);
+
+    // then
+    assertThat(eligible).isEqualTo(expected);
+  }
+
+  @Test
+  @DisplayName("필수 설정 행 누락을 임의의 기본값으로 숨기지 않는다")
+  void rejectsMissingSettings() {
+    // given
+    when(repository.findById(USER_ID)).thenReturn(Optional.empty());
+
+    // when
+    Throwable thrown = catchThrowable(() -> service.isEnabled(USER_ID));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(CommonErrorCode.INTERNAL_SERVER_ERROR));
+  }
+}
