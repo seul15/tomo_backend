@@ -15,7 +15,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -640,7 +639,7 @@ class UserControllerTest {
     // when
     ResultActions result =
         mockMvc.perform(
-            put(PATH + "/push-registration")
+            patch(PATH + "/push-registration")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"fid\":\"" + fid + "\",\"expectedVersion\":null}"));
@@ -674,7 +673,7 @@ class UserControllerTest {
     // when
     ResultActions result =
         mockMvc.perform(
-            put(PATH + "/push-registration")
+            patch(PATH + "/push-registration")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body));
@@ -695,7 +694,7 @@ class UserControllerTest {
     // when & then
     mockMvc
         .perform(
-            put(PATH + "/push-registration")
+            patch(PATH + "/push-registration")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"fid\":null,\"expectedVersion\":null}"))
         .andExpect(status().isUnauthorized());
@@ -715,7 +714,7 @@ class UserControllerTest {
     // when
     ResultActions result =
         mockMvc.perform(
-            put(PATH + "/push-registration")
+            patch(PATH + "/push-registration")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"fid\":null,\"expectedVersion\":\"" + version + "\"}"));
@@ -736,7 +735,7 @@ class UserControllerTest {
     // when
     ResultActions result =
         mockMvc.perform(
-            put(PATH + "/push-registration")
+            patch(PATH + "/push-registration")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                 .contentType(MediaType.TEXT_PLAIN)
                 .content("{\"fid\":null,\"expectedVersion\":null}"));

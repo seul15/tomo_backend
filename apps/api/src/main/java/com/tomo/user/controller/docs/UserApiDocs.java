@@ -1364,7 +1364,7 @@ public interface UserApiDocs {
       description =
           """
                           ### 요청 방법
-                          - `PUT /api/v1/users/me/push-registration`, Access Token 인증 필수, Content-Type: application/json.
+                          - `PATCH /api/v1/users/me/push-registration`, Access Token 인증 필수, Content-Type: application/json.
                           - 프론트에서 브라우저 권한을 허용하고 Firebase `register()` 및 `onRegistered()`로 얻은 FID를 전달합니다.
                           - 요청 본문은 JSON 객체 하나만 허용합니다.
                           - `fid`와 `expectedVersion`은 모두 필수 필드입니다. 등록 해제는 fid에 null을 전달합니다.
