@@ -10,33 +10,45 @@ import com.tomo.focus.entity.FocusSession;
 import com.tomo.focus.entity.FocusSessionStatus;
 import com.tomo.focus.exception.FocusErrorCode;
 import com.tomo.focus.repository.FocusIntervalRepository;
+import com.tomo.focus.repository.FocusIntervalStatisticsProjection;
 import com.tomo.focus.repository.FocusReflectionNoteProjection;
 import com.tomo.focus.repository.FocusRoundRepository;
 import com.tomo.focus.repository.FocusSessionRepository;
+import com.tomo.focus.repository.FocusStatisticsHistoryProjection;
 import com.tomo.focus.service.model.FocusSessionDetailSummary;
 import com.tomo.focus.service.model.FocusSessionPeriod;
 import com.tomo.focus.service.model.FocusSessionReflectionAccess;
 import com.tomo.focus.service.model.FocusSessionSummaryItem;
 import com.tomo.focus.service.model.FocusSessionSummaryPage;
+import com.tomo.focus.service.model.FocusStatisticsResult;
+import com.tomo.focus.service.model.FocusStatisticsResult.ChartPointResult;
+import com.tomo.focus.service.model.FocusStatisticsResult.Granularity;
 import com.tomo.focus.service.query.FocusSessionListQuery;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Clock;
+import java.time.DateTimeException;
 import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.TextStyle;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 종료된 집중 세션 목록과 통계를 조회한다. */
@@ -53,6 +65,14 @@ public class FocusQueryService
   private static final ZoneId KST_ZONE = ZoneId.of("Asia/Seoul");
   private static final List<FocusSessionStatus> TERMINAL_STATUSES =
       List.of(FocusSessionStatus.COMPLETED, FocusSessionStatus.STOPPED);
+  private static final List<String> TERMINAL_STATUS_NAMES =
+      TERMINAL_STATUSES.stream().map(FocusSessionStatus::name).toList();
+  private static final int HOURS_PER_DAY = 24;
+  private static final LocalDateTime MIN_DATABASE_DATE_TIME = LocalDateTime.of(1000, 1, 1, 0, 0);
+  private static final LocalDateTime MAX_DATABASE_DATE_TIME =
+      LocalDateTime.of(9999, 12, 31, 23, 59, 59);
+  private static final DateTimeFormatter HOUR_LABEL_FORMATTER =
+      DateTimeFormatter.ofPattern("HH", Locale.ROOT);
   private static final Pattern SESSION_ID_PATTERN =
       Pattern.compile("^session_[A-Za-z0-9_-]{1,35}$");
 
@@ -252,6 +272,179 @@ public class FocusQueryService
         session.getUpdatedAt().atOffset(ZoneOffset.UTC));
   }
 
+  /**
+   * 인증된 사용자의 확정 순공시간을 일·주·월 단위로 조회한다.
+   *
+   * <p>완료·중단된 세션의 닫힌 FOCUS 구간만 집계하며, 날짜 경계는 Asia/Seoul을 따른다. 현재 기간은 차트에 필요한 원본 시각만 조회하고, 이전 기간과 과거
+   * 누적값은 DB에서 한 번에 합산한다. 두 조회가 동일한 확정 기록을 보도록 이 메서드에만 반복 읽기 격리 수준을 적용한다.
+   *
+   * <p>원본 구간별 정수 초 계산 기준을 유지하면서 기간 경계까지의 누적 초 차분으로 시간을 분배한다. 주·월 평균은 미기록·미래 날짜를 포함한 전체 날짜 수로 나누고
+   * 소수점을 버린다. DAY 결과의 평균은 null이며 HTTP 응답에서 필드를 생략한다.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param period 조회 단위(DAY·WEEK·MONTH)
+   * @param date 조회 기간에 포함되는 한국 날짜. null이면 조회 시각의 한국 날짜를 사용한다
+   * @return 기간 요약·직전 기간 비교·누적값과 0초 구간을 포함한 차트 결과
+   * @throws BusinessException 인증 정보가 없거나, 조회 단위가 없거나, 계산한 UTC 조회 경계가 DB 지원 범위를 벗어난 경우
+   */
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public FocusStatisticsResult getFocusStatistics(
+      String userId, FocusSessionPeriod period, LocalDate date) {
+    validateUserId(userId);
+    if (period == null) {
+      throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
+    }
+
+    ZonedDateTime now = clock.instant().atZone(KST_ZONE);
+    LocalDate baseDate = date != null ? date : now.toLocalDate();
+    StatisticsRange range = resolveStatisticsRange(baseDate, period);
+    LocalDateTime[] boundaries = createStatisticsBoundaries(range, period);
+
+    List<FocusIntervalStatisticsProjection> intervals =
+        focusIntervalRepository.findStatisticsIntervals(
+            userId,
+            TERMINAL_STATUSES,
+            FocusIntervalKind.FOCUS,
+            range.startUtc(),
+            range.endUtcExclusive());
+    long[] secondsByBucket = distributeFocusSeconds(intervals, boundaries);
+    List<ChartPointResult> points = new ArrayList<>(secondsByBucket.length);
+    long focusSeconds = 0L;
+    for (int index = 0; index < secondsByBucket.length; index++) {
+      long bucketSeconds = secondsByBucket[index];
+      focusSeconds = Math.addExact(focusSeconds, bucketSeconds);
+      points.add(createStatisticsPoint(range.startDate(), period, index, bucketSeconds, now));
+    }
+
+    FocusStatisticsHistoryProjection history =
+        focusIntervalRepository.findStatisticsHistory(
+            userId,
+            TERMINAL_STATUS_NAMES,
+            FocusIntervalKind.FOCUS.name(),
+            range.previousStartUtc(),
+            range.startUtc());
+    long previousFocusSeconds = history.getPreviousFocusSeconds();
+    long cumulativeFocusSeconds =
+        Math.addExact(history.getFocusSecondsBeforePeriod(), focusSeconds);
+    Long dailyAverageSeconds =
+        period == FocusSessionPeriod.DAY ? null : focusSeconds / points.size();
+
+    return new FocusStatisticsResult(
+        period,
+        range.startDate(),
+        range.endDateExclusive().minusDays(1),
+        focusSeconds > 0L,
+        focusSeconds,
+        dailyAverageSeconds,
+        cumulativeFocusSeconds,
+        previousFocusSeconds,
+        focusSeconds - previousFocusSeconds,
+        period == FocusSessionPeriod.DAY ? Granularity.HOUR : Granularity.DAY,
+        points);
+  }
+
+  /** 한국 날짜 범위를 정규화하고 직전 기간을 포함한 UTC 경계가 MySQL DATETIME 범위에 있는지 확인한다. */
+  private StatisticsRange resolveStatisticsRange(LocalDate baseDate, FocusSessionPeriod period) {
+    try {
+      LocalDate startDate = resolveStartDate(baseDate, period);
+      LocalDate endDateExclusive = resolveEndDateExclusive(startDate, period);
+      LocalDate previousStartDate = resolveStartDate(startDate.minusDays(1), period);
+      LocalDateTime previousStartUtc = toUtcLocalDateTime(previousStartDate);
+      LocalDateTime startUtc = toUtcLocalDateTime(startDate);
+      LocalDateTime endUtcExclusive = toUtcLocalDateTime(endDateExclusive);
+      if (previousStartUtc.isBefore(MIN_DATABASE_DATE_TIME)
+          || endUtcExclusive.isAfter(MAX_DATABASE_DATE_TIME)) {
+        throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
+      }
+      return new StatisticsRange(
+          startDate, endDateExclusive, previousStartUtc, startUtc, endUtcExclusive);
+    } catch (DateTimeException exception) {
+      throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
+    }
+  }
+
+  /**
+   * 차트에 필요한 UTC 경계를 한 번만 만든다. 과거 한국 서머타임 날짜에도 DAY는 현지 00~23시의 24개 구간을 유지하며, 소실된 시간은 0폭 구간으로, 반복된
+   * 시간은 하나의 긴 구간으로 계산한다.
+   */
+  private LocalDateTime[] createStatisticsBoundaries(
+      StatisticsRange range, FocusSessionPeriod period) {
+    int bucketCount =
+        period == FocusSessionPeriod.DAY
+            ? HOURS_PER_DAY
+            : (int) ChronoUnit.DAYS.between(range.startDate(), range.endDateExclusive());
+    LocalDateTime[] boundaries = new LocalDateTime[bucketCount + 1];
+    for (int index = 0; index <= bucketCount; index++) {
+      boundaries[index] =
+          period == FocusSessionPeriod.DAY
+              ? range
+                  .startDate()
+                  .atTime(0, 0)
+                  .plusHours(index)
+                  .atZone(KST_ZONE)
+                  .withZoneSameInstant(ZoneOffset.UTC)
+                  .toLocalDateTime()
+              : toUtcLocalDateTime(range.startDate().plusDays(index));
+    }
+    return boundaries;
+  }
+
+  /** 원본 구간의 정수 초를 겹치는 차트 구간에만 분배한다. 첫 구간은 이진 탐색으로 찾고 요청된 최대 31개 구간 밖은 순회하지 않는다. */
+  private long[] distributeFocusSeconds(
+      List<FocusIntervalStatisticsProjection> intervals, LocalDateTime[] boundaries) {
+    long[] secondsByBucket = new long[boundaries.length - 1];
+    for (FocusIntervalStatisticsProjection interval : intervals) {
+      LocalDateTime startedAt = interval.getStartedAt();
+      LocalDateTime endedAt = interval.getEndedAt();
+      int boundaryIndex = Arrays.binarySearch(boundaries, startedAt);
+      int bucketIndex = boundaryIndex >= 0 ? boundaryIndex : Math.max(0, -boundaryIndex - 2);
+      if (bucketIndex >= secondsByBucket.length) {
+        continue;
+      }
+      long countedBefore = calculateFocusSecondsBefore(startedAt, endedAt, boundaries[bucketIndex]);
+      while (bucketIndex < secondsByBucket.length && boundaries[bucketIndex].isBefore(endedAt)) {
+        long countedThrough =
+            calculateFocusSecondsBefore(startedAt, endedAt, boundaries[bucketIndex + 1]);
+        secondsByBucket[bucketIndex] =
+            Math.addExact(secondsByBucket[bucketIndex], countedThrough - countedBefore);
+        countedBefore = countedThrough;
+        bucketIndex++;
+      }
+    }
+    return secondsByBucket;
+  }
+
+  /** 원본 구간 시작부터 경계까지의 정수 초를 구해 분할 시 추가 절삭으로 인한 시간 손실을 막는다. */
+  private long calculateFocusSecondsBefore(
+      LocalDateTime startedAt, LocalDateTime endedAt, LocalDateTime boundary) {
+    LocalDateTime countedUntil = endedAt.isBefore(boundary) ? endedAt : boundary;
+    return calculateElapsedSeconds(startedAt, countedUntil);
+  }
+
+  /** 실제 조회 시각의 한국 날짜·시각을 기준으로 현재 구간을 표시하고 고정된 현지 축 식별자를 만든다. */
+  private ChartPointResult createStatisticsPoint(
+      LocalDate startDate,
+      FocusSessionPeriod period,
+      int index,
+      long focusSeconds,
+      ZonedDateTime now) {
+    if (period == FocusSessionPeriod.DAY) {
+      LocalDateTime hour = startDate.atTime(index, 0);
+      return new ChartPointResult(
+          hour.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
+          hour.format(HOUR_LABEL_FORMATTER),
+          focusSeconds,
+          startDate.equals(now.toLocalDate()) && index == now.getHour());
+    }
+    LocalDate pointDate = startDate.plusDays(index);
+    String label =
+        period == FocusSessionPeriod.WEEK
+            ? pointDate.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.KOREAN)
+            : Integer.toString(pointDate.getDayOfMonth());
+    return new ChartPointResult(
+        pointDate.toString(), label, focusSeconds, pointDate.equals(now.toLocalDate()));
+  }
+
   private void validateSessionId(String sessionId) {
     if (sessionId == null || !SESSION_ID_PATTERN.matcher(sessionId).matches()) {
       throw new BusinessException(FocusErrorCode.INVALID_SESSION_ID);
@@ -335,11 +528,11 @@ public class FocusQueryService
       List<FocusInterval> roundIntervals =
           intervalsByRoundId.getOrDefault(round.getId(), List.of());
       for (FocusInterval interval : roundIntervals) {
-        if (interval.getKind() != FocusIntervalKind.FOCUS || interval.getEndedAt() == null) {
+        if (interval.getKind() != FocusIntervalKind.FOCUS) {
           continue;
         }
         long elapsedSeconds =
-            Duration.between(interval.getStartedAt(), interval.getEndedAt()).getSeconds();
+            calculateElapsedSeconds(interval.getStartedAt(), interval.getEndedAt());
         if (elapsedSeconds > 0L) {
           totalFocusSeconds += elapsedSeconds;
         }
@@ -353,11 +546,7 @@ public class FocusQueryService
     long totalPausedSeconds = 0L;
     long totalBreakSeconds = 0L;
     for (FocusInterval interval : intervals) {
-      if (interval.getEndedAt() == null) {
-        continue;
-      }
-      long elapsedSeconds =
-          Duration.between(interval.getStartedAt(), interval.getEndedAt()).getSeconds();
+      long elapsedSeconds = calculateElapsedSeconds(interval.getStartedAt(), interval.getEndedAt());
       if (elapsedSeconds <= 0L) {
         continue;
       }
@@ -372,6 +561,21 @@ public class FocusQueryService
         (int) (totalPausedSeconds / SECONDS_PER_MINUTE),
         (int) (totalBreakSeconds / SECONDS_PER_MINUTE));
   }
+
+  /** 기존 집중 기록과 통계에서 공통으로 사용하는 양의 정수 초 계산. 닫히지 않았거나 양의 시간이 없는 구간은 0초다. */
+  private long calculateElapsedSeconds(LocalDateTime startedAt, LocalDateTime endedAt) {
+    if (endedAt == null || !endedAt.isAfter(startedAt)) {
+      return 0L;
+    }
+    return Duration.between(startedAt, endedAt).getSeconds();
+  }
+
+  private record StatisticsRange(
+      LocalDate startDate,
+      LocalDate endDateExclusive,
+      LocalDateTime previousStartUtc,
+      LocalDateTime startUtc,
+      LocalDateTime endUtcExclusive) {}
 
   private record ReflectionSummary(Long recordId, String note) {}
 
