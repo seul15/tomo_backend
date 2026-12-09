@@ -11,6 +11,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/statistics/focus")
 public class FocusStatisticsController implements FocusStatisticsApiDocs {
+  private static final Logger LOG = LoggerFactory.getLogger(FocusStatisticsController.class);
   private static final Pattern DATE_PATTERN = Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}");
 
   private final FocusQueryService focusQueryService;
@@ -43,7 +46,7 @@ public class FocusStatisticsController implements FocusStatisticsApiDocs {
    * @param date 조회 기간에 포함되는 기준일 원문. 미전달 시 한국 시간 기준 오늘
    * @param request 요청 추적 ID와 파라미터의 중복 여부를 확인할 HTTP 요청
    * @return 기간 요약·직전 기간 비교·누적 순공시간·그래프를 포함한 공통 응답
-   * @throws BusinessException 필수 값 누락, 잘못된 조회 단위·날짜, 중복 파라미터 또는 지원하지 않는 날짜 범위인 경우
+   * @throws BusinessException 인증 정보가 없거나 필수 값 누락, 조회 단위·날짜 오류, 배열형·중복 파라미터 또는 지원하지 않는 날짜 범위인 경우
    */
   @Override
   @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
@@ -54,7 +57,9 @@ public class FocusStatisticsController implements FocusStatisticsApiDocs {
       HttpServletRequest request) {
     for (String name : new String[] {"period", "date"}) {
       String[] values = request.getParameterValues(name);
-      if (values != null && (values.length != 1 || values[0].isEmpty())) {
+      // Spring MVC가 이름 뒤에 []가 붙은 파라미터도 바인딩할 수 있으므로 명시적으로 거부한다.
+      if (request.getParameterValues(name + "[]") != null
+          || (values != null && (values.length != 1 || values[0].isEmpty()))) {
         throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
       }
     }
@@ -62,6 +67,7 @@ public class FocusStatisticsController implements FocusStatisticsApiDocs {
     FocusStatisticsResponse response =
         FocusStatisticsResponse.from(
             focusQueryService.getFocusStatistics(userId, parsePeriod(period), parseDate(date)));
+    LOG.debug("기간별 집중 통계 조회 완료");
     return CommonResponse.success(response, request.getRequestId());
   }
 

@@ -27,8 +27,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.lang.reflect.Method;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -128,15 +129,17 @@ class FocusStatisticsResponseTest {
     Map<String, List<String>> expectedFields =
         Map.of(
             "FocusStatisticsResponse",
-                List.of("period", "range", "hasRecords", "summary", "comparison", "chart"),
-            "FocusStatisticsRangeResponse", List.of("startDate", "endDate"),
+            List.of("period", "range", "hasRecords", "summary", "comparison", "chart"),
+            "FocusStatisticsRangeResponse",
+            List.of("startDate", "endDate"),
             "FocusStatisticsSummaryResponse",
-                List.of("focusSeconds", "dailyAverageSeconds", "cumulativeFocusSeconds"),
+            List.of("focusSeconds", "dailyAverageSeconds", "cumulativeFocusSeconds"),
             "FocusStatisticsComparisonResponse",
-                List.of("previousFocusSeconds", "differenceSeconds"),
-            "FocusStatisticsChartResponse", List.of("granularity", "points"),
+            List.of("previousFocusSeconds", "differenceSeconds"),
+            "FocusStatisticsChartResponse",
+            List.of("granularity", "points"),
             "FocusStatisticsChartPointResponse",
-                List.of("key", "label", "focusSeconds", "isCurrent"));
+            List.of("key", "label", "focusSeconds", "isCurrent"));
 
     // when
     Map<String, Schema> schemas =
@@ -177,7 +180,8 @@ class FocusStatisticsResponseTest {
     assertThat(summary.getProperties().get("dailyAverageSeconds").getDescription())
         .contains("전체 날짜 수", "DAY", "생략");
     Schema<?> point = schemas.get("FocusStatisticsChartPointResponse");
-    assertThat(point.getProperties().get("key").getDescription()).contains("오프셋 없는", "한국 로컬");
+    assertThat(point.getProperties().get("key").getDescription()).contains("오프셋을 포함한", "한국 현지");
+    assertThat(point.getProperties().get("label").getDescription()).contains("00~23", "1~31");
     assertThat(point.getProperties().get("isCurrent").getDescription()).contains("현재 Asia/Seoul");
   }
 
@@ -222,12 +226,20 @@ class FocusStatisticsResponseTest {
         total += seconds;
         boolean current;
         if ("DAY".equals(period)) {
-          LocalDateTime hour = LocalDateTime.parse(point.path("key").asText());
-          assertThat(hour).isEqualTo(start.atTime(index, 0));
+          OffsetDateTime hour = OffsetDateTime.parse(point.path("key").asText());
+          assertThat(hour.toLocalDateTime()).isEqualTo(start.atTime(index, 0));
+          assertThat(hour.getOffset()).isEqualTo(ZoneOffset.ofHours(9));
+          String label = index < 10 ? "0" + index : Integer.toString(index);
+          assertThat(point.path("label").asText()).isEqualTo(label);
           current = start.equals(now.toLocalDate()) && hour.getHour() == now.getHour();
         } else {
           LocalDate day = LocalDate.parse(point.path("key").asText());
           assertThat(day).isEqualTo(start.plusDays(index));
+          String label =
+              "WEEK".equals(period)
+                  ? List.of("월", "화", "수", "목", "금", "토", "일").get(index)
+                  : Integer.toString(day.getDayOfMonth());
+          assertThat(point.path("label").asText()).isEqualTo(label);
           current = day.equals(now.toLocalDate());
         }
         assertThat(point.path("isCurrent").booleanValue()).isEqualTo(current);
@@ -246,7 +258,7 @@ class FocusStatisticsResponseTest {
   }
 
   @Test
-  @DisplayName("Scalar 오류 예시의 상태·코드·메시지는 기존 공통 오류 계약과 일치한다")
+  @DisplayName("Scalar 오류 예시의 상태·설명·이름·코드·메시지는 기존 공통 오류 계약과 일치한다")
   void keepsErrorExamplesConsistentWithExistingErrorCodes() throws Exception {
     // given
     Map<String, ErrorCode> errors =
@@ -254,6 +266,11 @@ class FocusStatisticsResponseTest {
             "400", CommonErrorCode.INVALID_REQUEST,
             "401", AuthErrorCode.INVALID_ACCESS_TOKEN,
             "500", CommonErrorCode.INTERNAL_SERVER_ERROR);
+    Map<String, String> descriptions =
+        Map.of(
+            "400", "요청 파라미터가 유효하지 않음",
+            "401", "Access Token이 없거나 유효하지 않음",
+            "500", "서버 내부 오류");
 
     // when
     ApiResponse[] responses = apiMethod().getAnnotation(ApiResponses.class).value();
@@ -263,7 +280,10 @@ class FocusStatisticsResponseTest {
     for (ApiResponse response : responses) {
       ErrorCode error = errors.get(response.responseCode());
       if (error != null) {
-        JsonNode json = objectMapper.readTree(response.content()[0].examples()[0].value());
+        ExampleObject example = response.content()[0].examples()[0];
+        JsonNode json = objectMapper.readTree(example.value());
+        assertThat(response.description()).isEqualTo(descriptions.get(response.responseCode()));
+        assertThat(example.name()).isEqualTo(error.code());
         assertThat(json.path("success").booleanValue()).isFalse();
         assertThat(json.path("error").path("code").asText()).isEqualTo(error.code());
         assertThat(json.path("error").path("message").asText()).isEqualTo(error.message());

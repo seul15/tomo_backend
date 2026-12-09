@@ -7,17 +7,26 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tomo.focus.entity.FocusInterval;
 import com.tomo.focus.entity.FocusIntervalKind;
 import com.tomo.focus.entity.FocusRound;
 import com.tomo.focus.entity.FocusSession;
+import com.tomo.focus.entity.FocusSessionAction;
 import com.tomo.focus.entity.FocusSessionStatus;
+import com.tomo.focus.service.FocusCommandService;
 import com.tomo.focus.service.FocusQueryService;
+import com.tomo.focus.service.FocusSessionOutboxPublisher;
+import com.tomo.focus.service.FocusStatusCommandService;
+import com.tomo.focus.service.command.ChangeFocusSessionStatusCommand;
+import com.tomo.focus.service.command.ExtendFocusSessionCommand;
+import com.tomo.focus.service.command.StartFocusSessionCommand;
 import com.tomo.focus.service.model.FocusSessionPeriod;
 import com.tomo.focus.service.model.FocusStatisticsResult;
 import com.tomo.focus.service.model.FocusStatisticsResult.ChartPointResult;
 import com.tomo.user.entity.User;
 import com.tomo.user.repository.UserRepository;
+import com.tomo.user.service.UserFocusSessionLockServiceImpl;
 import jakarta.persistence.EntityManager;
 import java.sql.Connection;
 import java.time.Clock;
@@ -63,6 +72,7 @@ class FocusStatisticsPersistenceTest {
   @Autowired private FocusSessionRepository focusSessionRepository;
   @Autowired private FocusRoundRepository focusRoundRepository;
   @Autowired private FocusIntervalRepository focusIntervalRepository;
+  @Autowired private FocusSessionOutboxRepository focusSessionOutboxRepository;
   @Autowired private PlatformTransactionManager transactionManager;
 
   @Test
@@ -438,10 +448,183 @@ class FocusStatisticsPersistenceTest {
     }
   }
 
+  @Test
+  @DisplayName("실제 일시정지·재개·회차 전환·연장·완료 기록을 자정 경계로 나누고 순공시간만 합산한다")
+  void aggregatesRealSessionLifecycleAcrossMidnight() {
+    // given
+    User user = persistActiveUser();
+    String userId = user.getId();
+    LocalDateTime startedAt = PERIOD_START.minusSeconds(30);
+    String sessionId =
+        focusCommandService(startedAt)
+            .startSession(new StartFocusSessionCommand(userId, 1, 1, 2, null))
+            .sessionId();
+    focusStatusCommandService(startedAt.plusSeconds(20))
+        .changeStatus(
+            new ChangeFocusSessionStatusCommand(userId, sessionId, FocusSessionAction.PAUSE));
+    FocusQueryService service = queryService();
+    FocusStatisticsResult active =
+        service.getFocusStatistics(userId, FocusSessionPeriod.DAY, SELECTED_DATE.minusDays(1));
+    focusStatusCommandService(startedAt.plusSeconds(40))
+        .changeStatus(
+            new ChangeFocusSessionStatusCommand(userId, sessionId, FocusSessionAction.RESUME));
+    focusStatusCommandService(startedAt.plusSeconds(200)).findActiveSession(userId);
+    boolean recoveryExpired =
+        focusStatusCommandService(startedAt.plusSeconds(220))
+            .extendSession(new ExtendFocusSessionCommand(userId, sessionId, 1));
+    focusStatusCommandService(startedAt.plusSeconds(280))
+        .changeStatus(
+            new ChangeFocusSessionStatusCommand(userId, sessionId, FocusSessionAction.COMPLETE));
+    entityManager.flush();
+    entityManager.clear();
+
+    // when
+    FocusStatisticsResult previous =
+        service.getFocusStatistics(userId, FocusSessionPeriod.DAY, SELECTED_DATE.minusDays(1));
+    FocusStatisticsResult current =
+        service.getFocusStatistics(userId, FocusSessionPeriod.DAY, SELECTED_DATE);
+
+    // then
+    assertThat(active.hasRecords()).isFalse();
+    assertThat(active.focusSeconds()).isZero();
+    assertThat(recoveryExpired).isFalse();
+    assertThat(focusSessionRepository.findById(sessionId).orElseThrow().getStatus())
+        .isEqualTo(FocusSessionStatus.COMPLETED);
+    assertThat(previous.focusSeconds()).isEqualTo(20);
+    assertThat(previous.points().getLast().focusSeconds()).isEqualTo(20);
+    assertThat(current.focusSeconds()).isEqualTo(160);
+    assertThat(current.points().getFirst().focusSeconds()).isEqualTo(160);
+    assertThat(current.previousFocusSeconds()).isEqualTo(20);
+    assertThat(current.differenceSeconds()).isEqualTo(140);
+    assertThat(current.cumulativeFocusSeconds()).isEqualTo(180);
+    assertThat(service.getSessionDetail(userId, sessionId).totalFocusMinutes()).isEqualTo(3);
+    assertPointTotals(previous);
+    assertPointTotals(current);
+  }
+
+  @Test
+  @DisplayName("실제 중단된 미완료 회차의 집중시간은 포함하고 일시정지 시간은 제외한다")
+  void aggregatesRealStoppedSession() {
+    // given
+    User user = persistActiveUser();
+    String userId = user.getId();
+    LocalDateTime startedAt = PERIOD_START.plusMinutes(1);
+    String sessionId =
+        focusCommandService(startedAt)
+            .startSession(new StartFocusSessionCommand(userId, 25, 5, 2, null))
+            .sessionId();
+    focusStatusCommandService(startedAt.plusSeconds(20))
+        .changeStatus(
+            new ChangeFocusSessionStatusCommand(userId, sessionId, FocusSessionAction.PAUSE));
+    focusStatusCommandService(startedAt.plusSeconds(40))
+        .changeStatus(
+            new ChangeFocusSessionStatusCommand(userId, sessionId, FocusSessionAction.RESUME));
+    focusStatusCommandService(startedAt.plusSeconds(70))
+        .changeStatus(
+            new ChangeFocusSessionStatusCommand(userId, sessionId, FocusSessionAction.STOP));
+    entityManager.flush();
+    entityManager.clear();
+
+    // when
+    FocusStatisticsResult result =
+        queryService().getFocusStatistics(userId, FocusSessionPeriod.DAY, SELECTED_DATE);
+
+    // then
+    assertThat(focusSessionRepository.findById(sessionId).orElseThrow().getStatus())
+        .isEqualTo(FocusSessionStatus.STOPPED);
+    assertThat(result.hasRecords()).isTrue();
+    assertThat(result.focusSeconds()).isEqualTo(50);
+    assertThat(result.cumulativeFocusSeconds()).isEqualTo(50);
+    assertThat(result.points().getFirst().focusSeconds()).isEqualTo(50);
+    assertPointTotals(result);
+  }
+
+  @Test
+  @DisplayName("복구 기한 만료는 마지막 정상 접속 시각까지만 집계하고 집중 기록 삭제 후에는 통계를 비운다")
+  void aggregatesRecoveryCutoffAndRemovesDeletedRecords() {
+    // given
+    User user = persistActiveUser();
+    String userId = user.getId();
+    LocalDateTime startedAt = PERIOD_START.minusSeconds(30);
+    LocalDateTime lastSeenAt = startedAt.plusSeconds(90);
+    LocalDateTime expiredAt = lastSeenAt.plusSeconds(300);
+    String sessionId =
+        focusCommandService(startedAt)
+            .startSession(new StartFocusSessionCommand(userId, 25, 5, 1, null))
+            .sessionId();
+    focusStatusCommandService(lastSeenAt).findActiveSession(userId);
+    FocusStatusCommandService recoveryService = focusStatusCommandService(expiredAt);
+    FocusQueryService service = queryService();
+
+    // when
+    boolean expired = recoveryService.expireIfRecoveryDeadlinePassed(userId, sessionId);
+    entityManager.flush();
+    entityManager.clear();
+    FocusStatisticsResult settled =
+        service.getFocusStatistics(userId, FocusSessionPeriod.DAY, SELECTED_DATE);
+    FocusSessionStatus settledStatus =
+        focusSessionRepository.findById(sessionId).orElseThrow().getStatus();
+    new UserFocusSessionLockServiceImpl(userRepository).requireActiveUser(userId);
+    focusCommandService(expiredAt).deleteAllByUserId(userId);
+    entityManager.flush();
+    entityManager.clear();
+    FocusStatisticsResult deleted =
+        service.getFocusStatistics(userId, FocusSessionPeriod.DAY, SELECTED_DATE);
+
+    // then
+    assertThat(expired).isTrue();
+    assertThat(settledStatus).isEqualTo(FocusSessionStatus.STOPPED);
+    assertThat(settled.focusSeconds()).isEqualTo(60);
+    assertThat(settled.previousFocusSeconds()).isEqualTo(30);
+    assertThat(settled.cumulativeFocusSeconds()).isEqualTo(90);
+    assertPointTotals(settled);
+    assertThat(deleted.hasRecords()).isFalse();
+    assertThat(deleted.focusSeconds()).isZero();
+    assertThat(deleted.previousFocusSeconds()).isZero();
+    assertThat(deleted.cumulativeFocusSeconds()).isZero();
+    assertThat(deleted.points()).allSatisfy(point -> assertThat(point.focusSeconds()).isZero());
+  }
+
   private User persistUser() {
     User user = new User(PREVIOUS_START.minusDays(1));
     entityManager.persist(user);
     return user;
+  }
+
+  private User persistActiveUser() {
+    User user = persistUser();
+    assertThat(
+            userRepository.completePendingSignup(
+                user.getId(),
+                "user" + user.getId().substring(0, 8),
+                "https://example.com/default.png",
+                null,
+                PREVIOUS_START))
+        .isEqualTo(1);
+    return user;
+  }
+
+  private FocusSessionOutboxPublisher outboxPublisher() {
+    return new FocusSessionOutboxPublisher(focusSessionOutboxRepository, new ObjectMapper());
+  }
+
+  private FocusCommandService focusCommandService(LocalDateTime now) {
+    return new FocusCommandService(
+        focusSessionRepository,
+        focusRoundRepository,
+        focusIntervalRepository,
+        outboxPublisher(),
+        Clock.fixed(now.toInstant(ZoneOffset.UTC), ZoneOffset.UTC));
+  }
+
+  private FocusStatusCommandService focusStatusCommandService(LocalDateTime now) {
+    return new FocusStatusCommandService(
+        focusSessionRepository,
+        focusRoundRepository,
+        focusIntervalRepository,
+        outboxPublisher(),
+        new UserFocusSessionLockServiceImpl(userRepository),
+        Clock.fixed(now.toInstant(ZoneOffset.UTC), ZoneOffset.UTC));
   }
 
   private void persistFilteredDay(User user, User otherUser, LocalDateTime dayStart) {

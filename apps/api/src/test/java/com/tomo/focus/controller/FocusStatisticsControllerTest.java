@@ -107,8 +107,9 @@ class FocusStatisticsControllerTest {
     authenticate();
     List<ChartPointResult> points = new ArrayList<>();
     for (int hour = 0; hour < 24; hour++) {
-      String label = hour < 10 ? "0" + hour : Integer.toString(hour);
-      points.add(new ChartPointResult("2026-10-13T" + label + ":00:00", label, 0, hour == 15));
+      String hourKey = hour < 10 ? "0" + hour : Integer.toString(hour);
+      points.add(
+          new ChartPointResult("2026-10-13T" + hourKey + ":00:00+09:00", hourKey, 0, hour == 15));
     }
     when(focusQueryService.getFocusStatistics(USER_ID, FocusSessionPeriod.DAY, null))
         .thenReturn(
@@ -140,6 +141,8 @@ class FocusStatisticsControllerTest {
         .andExpect(jsonPath("$.data.comparison.differenceSeconds").value(-3600))
         .andExpect(jsonPath("$.data.chart.granularity").value("HOUR"))
         .andExpect(jsonPath("$.data.chart.points.length()").value(24))
+        .andExpect(jsonPath("$.data.chart.points[15].key").value("2026-10-13T15:00:00+09:00"))
+        .andExpect(jsonPath("$.data.chart.points[15].label").value("15"))
         .andExpect(jsonPath("$.data.chart.points[15].isCurrent").value(true));
     verify(focusQueryService).getFocusStatistics(USER_ID, FocusSessionPeriod.DAY, null);
   }
@@ -184,7 +187,8 @@ class FocusStatisticsControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.period").value("MONTH"))
         .andExpect(jsonPath("$.data.summary.dailyAverageSeconds").value(0))
-        .andExpect(jsonPath("$.data.chart.points.length()").value(29));
+        .andExpect(jsonPath("$.data.chart.points.length()").value(29))
+        .andExpect(jsonPath("$.data.chart.points[28].label").value("29"));
     verify(focusQueryService)
         .getFocusStatistics(USER_ID, FocusSessionPeriod.MONTH, LocalDate.of(2024, 2, 29));
   }
@@ -283,6 +287,37 @@ class FocusStatisticsControllerTest {
       request.param("period", "DAY");
     }
     request.param(name, first, second);
+
+    // when
+    ResultActions result = mockMvc.perform(request);
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
+    verifyNoInteractions(focusQueryService);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "period,DAY,false",
+    "period,DAY,true",
+    "date,2026-10-13,false",
+    "date,2026-10-13,true"
+  })
+  @DisplayName("배열형 이름의 조회 파라미터는 정상 이름의 동시 전달 여부와 관계없이 거부한다")
+  void rejectsArrayNamedParameters(String name, String value, boolean canonicalPresent)
+      throws Exception {
+    // given
+    authenticate();
+    MockHttpServletRequestBuilder request = get(PATH).header(HttpHeaders.AUTHORIZATION, bearer());
+    if (!"period".equals(name) || canonicalPresent) {
+      request.param("period", "DAY");
+    }
+    if ("date".equals(name) && canonicalPresent) {
+      request.param("date", value);
+    }
+    request.param(name + "[]", value);
 
     // when
     ResultActions result = mockMvc.perform(request);

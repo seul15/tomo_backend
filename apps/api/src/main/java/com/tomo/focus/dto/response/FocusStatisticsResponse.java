@@ -163,7 +163,7 @@ public record FocusStatisticsResponse(
   /**
    * 그래프의 시간 또는 날짜 구간.
    *
-   * @param key 구간 식별자. 시간별은 한국 로컬 ISO 8601 시각, 일별은 날짜
+   * @param key 구간 식별자. 시간별은 한국 현지 시각과 오프셋을 포함한 ISO 8601 시각, 일별은 날짜
    * @param label 그래프 축 표시값
    * @param focusSeconds 해당 구간에 배분한 순공시간, 초
    * @param isCurrent 실제 현재 한국 날짜 또는 시간 구간인지 여부
@@ -172,7 +172,7 @@ public record FocusStatisticsResponse(
   public record ChartPointResponse(
       @Schema(
               description =
-                  "구간 식별자. HOUR는 오프셋 없는 한국 로컬 ISO 8601 시각(예: 2026-10-13T09:00:00), DAY는 yyyy-MM-dd 날짜",
+                  "구간 식별자. HOUR는 한국 현지 시각과 오프셋을 포함한 ISO 8601 시각(예: 2026-10-13T09:00:00+09:00), DAY는 yyyy-MM-dd 날짜",
               example = "2026-10-13",
               requiredMode = Schema.RequiredMode.REQUIRED)
           String key,
