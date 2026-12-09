@@ -60,7 +60,7 @@ public record FocusStatisticsResult(
   /**
    * 단일 차트 구간의 집중 통계.
    *
-   * @param key 한국 현지 시간의 오프셋 포함 ISO 8601 날짜·시각(DAY) 또는 날짜(WEEK·MONTH)
+   * @param key 구간 식별자. 시간별은 한국 로컬 ISO 8601 시각, 일별은 날짜
    * @param label 축 표시값. DAY는 두 자리 시각, WEEK는 한국어 요일, MONTH는 일자
    * @param focusSeconds 해당 구간에 배정된 순공시간(초)
    * @param isCurrent 조회 시각이 속한 한국 시간·날짜 구간인지 여부

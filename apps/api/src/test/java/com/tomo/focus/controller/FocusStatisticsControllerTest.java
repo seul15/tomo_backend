@@ -108,8 +108,7 @@ class FocusStatisticsControllerTest {
     List<ChartPointResult> points = new ArrayList<>();
     for (int hour = 0; hour < 24; hour++) {
       String hourKey = hour < 10 ? "0" + hour : Integer.toString(hour);
-      points.add(
-          new ChartPointResult("2026-10-13T" + hourKey + ":00:00+09:00", hourKey, 0, hour == 15));
+      points.add(new ChartPointResult("2026-10-13T" + hourKey + ":00:00", hourKey, 0, hour == 15));
     }
     when(focusQueryService.getFocusStatistics(USER_ID, FocusSessionPeriod.DAY, null))
         .thenReturn(
@@ -141,7 +140,7 @@ class FocusStatisticsControllerTest {
         .andExpect(jsonPath("$.data.comparison.differenceSeconds").value(-3600))
         .andExpect(jsonPath("$.data.chart.granularity").value("HOUR"))
         .andExpect(jsonPath("$.data.chart.points.length()").value(24))
-        .andExpect(jsonPath("$.data.chart.points[15].key").value("2026-10-13T15:00:00+09:00"))
+        .andExpect(jsonPath("$.data.chart.points[15].key").value("2026-10-13T15:00:00"))
         .andExpect(jsonPath("$.data.chart.points[15].label").value("15"))
         .andExpect(jsonPath("$.data.chart.points[15].isCurrent").value(true));
     verify(focusQueryService).getFocusStatistics(USER_ID, FocusSessionPeriod.DAY, null);

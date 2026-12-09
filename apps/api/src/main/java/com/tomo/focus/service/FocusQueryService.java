@@ -430,10 +430,8 @@ public class FocusQueryService
       ZonedDateTime now) {
     if (period == FocusSessionPeriod.DAY) {
       LocalDateTime hour = startDate.atTime(index, 0);
-      // 전환일에도 현지 시간 구간 식별자를 보존한다. 유효하지 않거나 반복된 시각은 전환 전 오프셋을 사용한다.
       return new ChartPointResult(
-          hour.atOffset(KST_ZONE.getRules().getOffset(hour))
-              .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME),
+          hour.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
           hour.format(HOUR_LABEL_FORMATTER),
           focusSeconds,
           startDate.equals(now.toLocalDate()) && index == now.getHour());

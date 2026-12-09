@@ -27,9 +27,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.lang.reflect.Method;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -180,7 +179,7 @@ class FocusStatisticsResponseTest {
     assertThat(summary.getProperties().get("dailyAverageSeconds").getDescription())
         .contains("전체 날짜 수", "DAY", "생략");
     Schema<?> point = schemas.get("FocusStatisticsChartPointResponse");
-    assertThat(point.getProperties().get("key").getDescription()).contains("오프셋을 포함한", "한국 현지");
+    assertThat(point.getProperties().get("key").getDescription()).contains("오프셋 없는", "한국 로컬");
     assertThat(point.getProperties().get("label").getDescription()).contains("00~23", "1~31");
     assertThat(point.getProperties().get("isCurrent").getDescription()).contains("현재 Asia/Seoul");
   }
@@ -226,9 +225,8 @@ class FocusStatisticsResponseTest {
         total += seconds;
         boolean current;
         if ("DAY".equals(period)) {
-          OffsetDateTime hour = OffsetDateTime.parse(point.path("key").asText());
-          assertThat(hour.toLocalDateTime()).isEqualTo(start.atTime(index, 0));
-          assertThat(hour.getOffset()).isEqualTo(ZoneOffset.ofHours(9));
+          LocalDateTime hour = LocalDateTime.parse(point.path("key").asText());
+          assertThat(hour).isEqualTo(start.atTime(index, 0));
           String label = index < 10 ? "0" + index : Integer.toString(index);
           assertThat(point.path("label").asText()).isEqualTo(label);
           current = start.equals(now.toLocalDate()) && hour.getHour() == now.getHour();

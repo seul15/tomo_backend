@@ -61,11 +61,10 @@ public interface FocusStatisticsApiDocs {
           ### 그래프
           - `DAY`는 `HOUR` 단위 24개, `WEEK`는 `DAY` 단위 월~일 7개, `MONTH`는 `DAY` 단위 28~31개 구간을 시간·날짜 오름차순으로 반환합니다.
           - 미기록 구간도 생략하지 않고 0초로 반환합니다. 빈 통계에서도 구간 개수는 동일합니다.
-          - 시간별 `key`는 한국 현지 시각과 오프셋을 포함한 ISO 8601 시각(예: `2026-10-13T09:00:00+09:00`), 날짜별 `key`는 `yyyy-MM-dd`입니다.
+          - 시간별 `key`는 오프셋 없는 한국 로컬 ISO 8601 시각(예: `2026-10-13T09:00:00`), 날짜별 `key`는 `yyyy-MM-dd`입니다.
           - `label`은 일간 `00`~`23`, 주간 `월`~`일`, 월간 `1`~`31`의 일자 문자열입니다.
           - `isCurrent`는 조회 기준일이 아닌 실제 현재 한국 날짜 또는 시간 구간을 표시합니다. 현재가 포함되지 않는 과거·미래 기간은 모두 false입니다.
           - 과거 한국 표준시·서머타임 변경일에도 00~23 구간은 유지하며, 실제 시간대 경계를 반영합니다. 존재하지 않는 시간 구간은 0초, 반복된 시간은 같은 한국 시각 구간에 합산합니다.
-          - 과거 시간대 전환으로 유효하지 않거나 반복되는 현지 시각의 `key`는 전환 전 오프셋을 사용한 구간 식별자입니다. 실제 집중 시간은 위 기간 경계로 계산합니다.
 
           ### 오류 응답
           - `400 INVALID_REQUEST`: `period` 누락·허용되지 않은 값, `date` 형식·유효성 오류, 빈 값·배열형·중복 파라미터 또는 지원하지 않는 조회 기간
@@ -109,30 +108,30 @@ public interface FocusStatisticsApiDocs {
                                 "chart": {
                                   "granularity": "HOUR",
                                   "points": [
-                                    { "key": "2026-10-13T00:00:00+09:00", "label": "00", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T01:00:00+09:00", "label": "01", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T02:00:00+09:00", "label": "02", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T03:00:00+09:00", "label": "03", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T04:00:00+09:00", "label": "04", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T05:00:00+09:00", "label": "05", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T06:00:00+09:00", "label": "06", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T07:00:00+09:00", "label": "07", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T08:00:00+09:00", "label": "08", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T09:00:00+09:00", "label": "09", "focusSeconds": 1800, "isCurrent": false },
-                                    { "key": "2026-10-13T10:00:00+09:00", "label": "10", "focusSeconds": 3600, "isCurrent": false },
-                                    { "key": "2026-10-13T11:00:00+09:00", "label": "11", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T12:00:00+09:00", "label": "12", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T13:00:00+09:00", "label": "13", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T14:00:00+09:00", "label": "14", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T15:00:00+09:00", "label": "15", "focusSeconds": 0, "isCurrent": true },
-                                    { "key": "2026-10-13T16:00:00+09:00", "label": "16", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T17:00:00+09:00", "label": "17", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T18:00:00+09:00", "label": "18", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T19:00:00+09:00", "label": "19", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T20:00:00+09:00", "label": "20", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T21:00:00+09:00", "label": "21", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T22:00:00+09:00", "label": "22", "focusSeconds": 0, "isCurrent": false },
-                                    { "key": "2026-10-13T23:00:00+09:00", "label": "23", "focusSeconds": 0, "isCurrent": false }
+                                    { "key": "2026-10-13T00:00:00", "label": "00", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T01:00:00", "label": "01", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T02:00:00", "label": "02", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T03:00:00", "label": "03", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T04:00:00", "label": "04", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T05:00:00", "label": "05", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T06:00:00", "label": "06", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T07:00:00", "label": "07", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T08:00:00", "label": "08", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T09:00:00", "label": "09", "focusSeconds": 1800, "isCurrent": false },
+                                    { "key": "2026-10-13T10:00:00", "label": "10", "focusSeconds": 3600, "isCurrent": false },
+                                    { "key": "2026-10-13T11:00:00", "label": "11", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T12:00:00", "label": "12", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T13:00:00", "label": "13", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T14:00:00", "label": "14", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T15:00:00", "label": "15", "focusSeconds": 0, "isCurrent": true },
+                                    { "key": "2026-10-13T16:00:00", "label": "16", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T17:00:00", "label": "17", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T18:00:00", "label": "18", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T19:00:00", "label": "19", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T20:00:00", "label": "20", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T21:00:00", "label": "21", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T22:00:00", "label": "22", "focusSeconds": 0, "isCurrent": false },
+                                    { "key": "2026-10-13T23:00:00", "label": "23", "focusSeconds": 0, "isCurrent": false }
                                   ]
                                 }
                               },

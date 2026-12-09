@@ -93,9 +93,9 @@ class FocusStatisticsQueryServiceTest {
     assertThat(result.granularity()).isEqualTo(Granularity.HOUR);
     assertThat(result.points()).hasSize(24);
     assertThat(result.points().getFirst())
-        .isEqualTo(new ChartPointResult("2026-10-14T00:00:00+09:00", "00", 0, true));
+        .isEqualTo(new ChartPointResult("2026-10-14T00:00:00", "00", 0, true));
     assertThat(result.points().getLast())
-        .isEqualTo(new ChartPointResult("2026-10-14T23:00:00+09:00", "23", 0, false));
+        .isEqualTo(new ChartPointResult("2026-10-14T23:00:00", "23", 0, false));
     assertThat(result.points()).allSatisfy(point -> assertThat(point.focusSeconds()).isZero());
     assertThat(result.points().stream().filter(ChartPointResult::isCurrent)).hasSize(1);
     verifyStatisticsQueries(DAY_START.minusDays(1), DAY_START, DAY_START.plusDays(1));
@@ -336,9 +336,9 @@ class FocusStatisticsQueryServiceTest {
 
   @ParameterizedTest
   @CsvSource({
-    "1988-05-08,1988-05-07T15:00,1988-05-08T14:00,82800,2,0,+09:00",
-    "1988-10-09,1988-10-08T14:00,1988-10-09T15:00,90000,2,7200,+10:00",
-    "1961-08-10,1961-08-09T15:30,1961-08-10T15:00,84600,0,1800,+08:30"
+    "1988-05-08,1988-05-07T15:00,1988-05-08T14:00,82800,2,0",
+    "1988-10-09,1988-10-08T14:00,1988-10-09T15:00,90000,2,7200",
+    "1961-08-10,1961-08-09T15:30,1961-08-10T15:00,84600,0,1800"
   })
   @DisplayName("한국 시간대 변경일에도 24개의 고유 시간 구간으로 실제 경과 시간을 보존한다")
   void handlesHistoricalKoreanOffsetChanges(
@@ -347,8 +347,7 @@ class FocusStatisticsQueryServiceTest {
       LocalDateTime endUtc,
       long expectedSeconds,
       int changedHour,
-      long expectedHourSeconds,
-      String expectedOffset) {
+      long expectedHourSeconds) {
     // given
     LocalDateTime previousStartUtc =
         date.minusDays(1)
@@ -367,7 +366,7 @@ class FocusStatisticsQueryServiceTest {
     assertThat(result.points().get(changedHour).focusSeconds()).isEqualTo(expectedHourSeconds);
     String expectedLabel = changedHour == 0 ? "00" : "02";
     assertThat(result.points().get(changedHour).key())
-        .isEqualTo(date + "T" + expectedLabel + ":00:00" + expectedOffset);
+        .isEqualTo(date + "T" + expectedLabel + ":00:00");
     assertThat(result.points().get(changedHour).label()).isEqualTo(expectedLabel);
     assertThat(result.focusSeconds()).isEqualTo(expectedSeconds);
     assertThat(result.points()).noneMatch(ChartPointResult::isCurrent);
@@ -438,7 +437,7 @@ class FocusStatisticsQueryServiceTest {
     assertThat(clockReads.get()).isEqualTo(1);
     assertThat(result.startDate()).isEqualTo(LocalDate.of(2026, 10, 13));
     assertThat(result.points().stream().filter(ChartPointResult::isCurrent))
-        .containsExactly(new ChartPointResult("2026-10-13T23:00:00+09:00", "23", 0, true));
+        .containsExactly(new ChartPointResult("2026-10-13T23:00:00", "23", 0, true));
   }
 
   @ParameterizedTest
@@ -495,7 +494,7 @@ class FocusStatisticsQueryServiceTest {
     assertThat(result.startDate()).isEqualTo(LocalDate.of(9999, 12, 31));
     assertThat(result.endDate()).isEqualTo(result.startDate());
     assertThat(result.points()).hasSize(24);
-    assertThat(result.points().getLast().key()).isEqualTo("9999-12-31T23:00:00+09:00");
+    assertThat(result.points().getLast().key()).isEqualTo("9999-12-31T23:00:00");
     verifyStatisticsQueries(startUtc.minusDays(1), startUtc, startUtc.plusDays(1));
   }
 
