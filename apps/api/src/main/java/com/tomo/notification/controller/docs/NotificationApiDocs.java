@@ -55,10 +55,10 @@ public interface NotificationApiDocs {
                               - 푸시 실패·권한 거부·지원하지 않는 환경은 기존 목록 폴링으로 처리합니다. 이미 외부 발송 요청한 메시지의 취소는 보장하지 않습니다.
                               - 현재 웹 푸시 발송 대상은 To-do 예약 알림입니다. 시스템 알림의 생성·외부 발송은 별도 기능 범위입니다.
 
-                              ### 오류
-                              - 400 INVALID_REQUEST: 잘못된 조회 조건.
-                              - 401 INVALID_ACCESS_TOKEN: 인증 실패.
-                              - 500 INTERNAL_SERVER_ERROR: 서버 내부 오류.
+                              ### 오류 응답
+                              - `400 INVALID_REQUEST`: 지원하지 않는 알림 유형·읽음 조건, 페이지 범위 오류, 빈 값 또는 중복 파라미터
+                              - `401 INVALID_ACCESS_TOKEN`: Access Token이 없거나 형식이 올바르지 않거나 만료·폐기된 경우
+                              - `500 INTERNAL_SERVER_ERROR`: 서버 내부 처리 오류
                               """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
@@ -100,13 +100,14 @@ public interface NotificationApiDocs {
                                     """))),
     @ApiResponse(
         responseCode = "400",
-        description = "INVALID_REQUEST",
+        description = "조회 조건이 유효하지 않음",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INVALID_REQUEST",
                         value =
                             """
                                     {
@@ -123,13 +124,14 @@ public interface NotificationApiDocs {
                                     """))),
     @ApiResponse(
         responseCode = "401",
-        description = "INVALID_ACCESS_TOKEN",
+        description = "Access Token이 없거나 유효하지 않음",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INVALID_ACCESS_TOKEN",
                         value =
                             """
                                     {
@@ -146,13 +148,14 @@ public interface NotificationApiDocs {
                                     """))),
     @ApiResponse(
         responseCode = "500",
-        description = "INTERNAL_SERVER_ERROR",
+        description = "서버 내부 오류",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INTERNAL_SERVER_ERROR",
                         value =
                             """
                                     {
@@ -203,12 +206,14 @@ public interface NotificationApiDocs {
                               ### 처리 기준
                               - 본인의 유효한 알림만 읽음 처리합니다. 이미 읽은 알림은 최초 읽음 시각을 유지하며 200을 반환합니다.
                               - 관련 To-do가 삭제된 경우에도 알림이 유효하면 읽음 처리할 수 있습니다.
-                              - 400 INVALID_NOTIFICATION_ID: ID 형식 또는 범위 오류.
-                              - 401 INVALID_ACCESS_TOKEN: 인증 실패.
-                              - 403 NOTIFICATION_READ_FORBIDDEN: 타인의 유효 알림.
-                              - 404 NOTIFICATION_NOT_FOUND: 존재하지 않거나 만료된 알림.
-                              - 409 CONCURRENT_REQUEST_CONFLICT: 동시 요청으로 DB 잠금 경합이 발생한 경우. 최신 상태를 확인한 후 다시 요청할 수 있습니다.
-                              - 500 INTERNAL_SERVER_ERROR: 서버 내부 오류.
+
+                              ### 오류 응답
+                              - `400 INVALID_NOTIFICATION_ID`: `notificationId`가 양의 정수가 아니거나 유효한 ID 형식이 아닌 경우
+                              - `401 INVALID_ACCESS_TOKEN`: Access Token이 없거나 형식이 올바르지 않거나 만료·폐기된 경우
+                              - `403 NOTIFICATION_READ_FORBIDDEN`: 다른 사용자의 유효한 알림을 읽음 처리하려는 경우
+                              - `404 NOTIFICATION_NOT_FOUND`: 요청한 알림이 존재하지 않거나 만료된 경우
+                              - `409 CONCURRENT_REQUEST_CONFLICT`: 동시 요청으로 DB 잠금 경합이 발생한 경우. 최신 상태를 확인한 후 다시 요청할 수 있습니다.
+                              - `500 INTERNAL_SERVER_ERROR`: 서버 내부 처리 오류
                               """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
@@ -233,13 +238,14 @@ public interface NotificationApiDocs {
                                     """))),
     @ApiResponse(
         responseCode = "400",
-        description = "INVALID_NOTIFICATION_ID",
+        description = "notificationId 형식이 유효하지 않음",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INVALID_NOTIFICATION_ID",
                         value =
                             """
                                     {
@@ -256,13 +262,14 @@ public interface NotificationApiDocs {
                                     """))),
     @ApiResponse(
         responseCode = "401",
-        description = "INVALID_ACCESS_TOKEN",
+        description = "Access Token이 없거나 유효하지 않음",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INVALID_ACCESS_TOKEN",
                         value =
                             """
                                     {
@@ -279,13 +286,14 @@ public interface NotificationApiDocs {
                                     """))),
     @ApiResponse(
         responseCode = "403",
-        description = "NOTIFICATION_READ_FORBIDDEN",
+        description = "다른 사용자의 알림을 읽음 처리할 권한이 없음",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "NOTIFICATION_READ_FORBIDDEN",
                         value =
                             """
                                     {
@@ -302,13 +310,14 @@ public interface NotificationApiDocs {
                                     """))),
     @ApiResponse(
         responseCode = "404",
-        description = "NOTIFICATION_NOT_FOUND",
+        description = "요청한 알림이 존재하지 않거나 만료됨",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "NOTIFICATION_NOT_FOUND",
                         value =
                             """
                                     {
@@ -325,13 +334,14 @@ public interface NotificationApiDocs {
                                     """))),
     @ApiResponse(
         responseCode = "409",
-        description = "CONCURRENT_REQUEST_CONFLICT",
+        description = "동시 요청으로 읽음 처리 충돌",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "CONCURRENT_REQUEST_CONFLICT",
                         value =
                             """
                                     {
@@ -348,13 +358,14 @@ public interface NotificationApiDocs {
                                     """))),
     @ApiResponse(
         responseCode = "500",
-        description = "INTERNAL_SERVER_ERROR",
+        description = "서버 내부 오류",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INTERNAL_SERVER_ERROR",
                         value =
                             """
                                     {
@@ -397,9 +408,11 @@ public interface NotificationApiDocs {
                               - 현재 페이지·필터와 관계없이 본인의 모든 유효 알림을 읽음 처리합니다.
                               - 빈 목록이나 이미 읽은 알림에 대해 반복 요청해도 200을 반환하며 최초 읽음 시각을 유지합니다.
                               - 전체 읽음 처리 트랜잭션이 먼저 회원 잠금을 얻으면, 그 트랜잭션 완료 후 새로 생성된 알림은 미확인 상태로 유지됩니다.
-                              - 401 INVALID_ACCESS_TOKEN: 인증 실패.
-                              - 409 CONCURRENT_REQUEST_CONFLICT: 동시 요청으로 DB 잠금 경합이 발생한 경우. 최신 상태를 확인한 후 다시 요청할 수 있습니다.
-                              - 500 INTERNAL_SERVER_ERROR: 서버 내부 오류.
+
+                              ### 오류 응답
+                              - `401 INVALID_ACCESS_TOKEN`: Access Token이 없거나 형식이 올바르지 않거나 만료·폐기된 경우
+                              - `409 CONCURRENT_REQUEST_CONFLICT`: 동시 요청으로 DB 잠금 경합이 발생한 경우. 최신 상태를 확인한 후 다시 요청할 수 있습니다.
+                              - `500 INTERNAL_SERVER_ERROR`: 서버 내부 처리 오류
                               """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
@@ -424,13 +437,14 @@ public interface NotificationApiDocs {
                                     """))),
     @ApiResponse(
         responseCode = "401",
-        description = "INVALID_ACCESS_TOKEN",
+        description = "Access Token이 없거나 유효하지 않음",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INVALID_ACCESS_TOKEN",
                         value =
                             """
                                     {
@@ -447,13 +461,14 @@ public interface NotificationApiDocs {
                                     """))),
     @ApiResponse(
         responseCode = "409",
-        description = "CONCURRENT_REQUEST_CONFLICT",
+        description = "동시 요청으로 전체 읽음 처리 충돌",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "CONCURRENT_REQUEST_CONFLICT",
                         value =
                             """
                                     {
@@ -470,13 +485,14 @@ public interface NotificationApiDocs {
                                     """))),
     @ApiResponse(
         responseCode = "500",
-        description = "INTERNAL_SERVER_ERROR",
+        description = "서버 내부 오류",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INTERNAL_SERVER_ERROR",
                         value =
                             """
                                     {

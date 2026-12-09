@@ -323,6 +323,7 @@ public interface AuthApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INVALID_REFRESH_TOKEN",
                         value =
                             """
                                             {
@@ -346,6 +347,7 @@ public interface AuthApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "TOKEN_REFRESH_FORBIDDEN",
                         value =
                             """
                                             {
@@ -369,6 +371,7 @@ public interface AuthApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "SESSION_STATE_CONFLICT",
                         value =
                             """
                                           {
@@ -392,6 +395,7 @@ public interface AuthApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INTERNAL_SERVER_ERROR",
                         value =
                             """
                                             {
@@ -480,6 +484,7 @@ public interface AuthApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INVALID_ACCESS_TOKEN",
                         value =
                             """
                                             {
@@ -503,6 +508,7 @@ public interface AuthApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "SESSION_STATE_CONFLICT",
                         value =
                             """
                                           {
@@ -526,6 +532,7 @@ public interface AuthApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INTERNAL_SERVER_ERROR",
                         value =
                             """
                                             {
@@ -682,6 +689,7 @@ public interface AuthApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INVALID_REQUEST",
                         value =
                             """
                                             {
@@ -705,6 +713,7 @@ public interface AuthApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "OAUTH_AUTHENTICATION_FAILED",
                         value =
                             """
                                             {
@@ -728,6 +737,7 @@ public interface AuthApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "SOCIAL_LOGIN_FORBIDDEN",
                         value =
                             """
                                             {
@@ -751,6 +761,7 @@ public interface AuthApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "CONCURRENT_REQUEST_CONFLICT",
                         value =
                             """
                                             {
@@ -774,6 +785,7 @@ public interface AuthApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INTERNAL_SERVER_ERROR",
                         value =
                             """
                                             {
@@ -925,6 +937,7 @@ public interface AuthApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INVALID_REQUEST",
                         value =
                             """
                                             {
@@ -948,6 +961,7 @@ public interface AuthApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "OAUTH_AUTHENTICATION_FAILED",
                         value =
                             """
                                             {
@@ -971,6 +985,7 @@ public interface AuthApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "SOCIAL_LOGIN_FORBIDDEN",
                         value =
                             """
                                             {
@@ -994,6 +1009,7 @@ public interface AuthApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "CONCURRENT_REQUEST_CONFLICT",
                         value =
                             """
                                             {
@@ -1017,6 +1033,7 @@ public interface AuthApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INTERNAL_SERVER_ERROR",
                         value =
                             """
                                             {

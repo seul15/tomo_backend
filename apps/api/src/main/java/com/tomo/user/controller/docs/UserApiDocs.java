@@ -487,6 +487,7 @@ public interface UserApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INVALID_ACCESS_TOKEN",
                         value =
                             """
                                                                                           {
@@ -510,6 +511,7 @@ public interface UserApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "PROFILE_VIEW_FORBIDDEN",
                         value =
                             """
                                                                                           {
@@ -533,6 +535,7 @@ public interface UserApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "RESOURCE_NOT_FOUND",
                         value =
                             """
                                                                                           {
@@ -556,6 +559,7 @@ public interface UserApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INTERNAL_SERVER_ERROR",
                         value =
                             """
                                                                                           {
@@ -656,15 +660,16 @@ public interface UserApiDocs {
                                         - 수정된 프로필 정보가 필요하면 `GET /api/v1/users/me`를 호출합니다.
 
                                         ### 오류 응답
-                                        - 400 INVALID_REQUEST: 형식·닉네임 검증·빈 요청·이미지 작업 충돌.
-                                        - 400 INVALID_IMAGE_FILE: 빈 이미지·복수 파일·내용 검증 실패.
-                                        - 401 INVALID_ACCESS_TOKEN: 토큰 또는 세션 검증 실패.
-                                        - 403 PROFILE_UPDATE_FORBIDDEN: 수정 가능 상태가 아님.
-                                        - 409 RESOURCE_CONFLICT: 닉네임 중복 또는 동시 변경 충돌.
-                                        - 413 IMAGE_FILE_TOO_LARGE: 5 MiB 초과.
-                                        - 415 UNSUPPORTED_IMAGE_FORMAT: 지원하지 않는 포맷 또는 애니메이션.
-                                        - 415 INVALID_REQUEST: 요청 또는 JSON 파트의 Content-Type이 지원되지 않는 경우.
-                                        - 500 IMAGE_UPLOAD_FAILED / INTERNAL_SERVER_ERROR: 외부 저장 또는 서버 처리 실패.
+                                        - `400 INVALID_REQUEST`: 요청 형식·닉네임 검증 실패, 변경 항목 누락 또는 이미지 작업 조건 충돌
+                                        - `400 INVALID_IMAGE_FILE`: 빈 이미지·복수 파일 또는 이미지 내용 검증 실패
+                                        - `401 INVALID_ACCESS_TOKEN`: Access Token이 없거나 형식이 올바르지 않거나 만료·폐기된 경우
+                                        - `403 PROFILE_UPDATE_FORBIDDEN`: 프로필을 수정할 수 없는 계정 상태인 경우
+                                        - `409 RESOURCE_CONFLICT`: 닉네임 중복 또는 동시 변경 충돌이 발생한 경우
+                                        - `413 IMAGE_FILE_TOO_LARGE`: 이미지 파일 크기가 5 MiB를 초과한 경우
+                                        - `415 UNSUPPORTED_IMAGE_FORMAT`: 지원하지 않는 이미지 형식 또는 애니메이션 파일인 경우
+                                        - `415 INVALID_REQUEST`: 요청 또는 JSON 파트의 Content-Type이 지원되지 않는 경우
+                                        - `500 IMAGE_UPLOAD_FAILED`: 외부 이미지 저장소 업로드가 실패한 경우
+                                        - `500 INTERNAL_SERVER_ERROR`: 기타 서버 내부 처리 오류
                                         """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
@@ -966,13 +971,15 @@ public interface UserApiDocs {
                                         - 200 success/meta 응답 후 프론트의 자체 Access·Refresh Token을 제거하고 로그인 화면으로 이동합니다.
 
                                         ### 오류 응답
-                                        - 400 INVALID_REQUEST: 인가 코드/PKCE 누락·형식 또는 필드 조합 오류.
-                                        - 401 INVALID_ACCESS_TOKEN: 기존 TOMO 인증 실패.
-                                        - 403 ACCOUNT_DELETION_FORBIDDEN: 소셜 인증 실패, 다른 소셜 계정 또는 탈퇴 권한 없음.
-                                        - 409 ACCOUNT_ALREADY_WITHDRAWN / CONCURRENT_REQUEST_CONFLICT: 탈퇴 상태 또는 중복 요청 충돌.
-                                        - 이미 탈퇴한 계정의 토큰은 인증 필터에서 먼저 401로 거부될 수 있습니다.
-                                        - 415 INVALID_REQUEST: 지원하지 않는 요청 Content-Type.
-                                        - 500 INTERNAL_SERVER_ERROR: 외부 연결 해제·DB 처리 등 서버 실패.
+                                        - `400 INVALID_REQUEST`: 인가 코드·PKCE 검증값 누락, 형식 또는 필드 조합 오류
+                                        - `401 INVALID_ACCESS_TOKEN`: Access Token이 없거나 형식이 올바르지 않거나 만료·폐기된 경우
+                                        - `403 ACCOUNT_DELETION_FORBIDDEN`: 소셜 재인증 실패, 다른 소셜 계정 또는 탈퇴 권한이 없는 경우
+                                        - `409 ACCOUNT_ALREADY_WITHDRAWN`: 이미 탈퇴 처리된 회원인 경우
+                                        - `409 CONCURRENT_REQUEST_CONFLICT`: 동일 회원의 동시 탈퇴 요청 또는 데이터 변경 충돌이 발생한 경우
+                                        - `415 INVALID_REQUEST`: 지원하지 않는 요청 Content-Type인 경우
+                                        - `500 INTERNAL_SERVER_ERROR`: 외부 연결 해제 실패 또는 서버 내부 처리 오류
+
+                                        이미 탈퇴한 계정의 토큰은 인증 필터에서 먼저 `401 INVALID_ACCESS_TOKEN`으로 거부될 수 있습니다.
                                         """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
@@ -1201,12 +1208,12 @@ public interface UserApiDocs {
                               - 동일 설정 반복 요청도 200을 반환하며 수정 시각을 보존합니다.
                               - 변경 결과는 GET /api/v1/users/me에서 조회합니다.
 
-                              ### 오류
-                              - 400 INVALID_REQUEST: 잘못된 요청 본문.
-                              - 401 INVALID_ACCESS_TOKEN: 인증 실패.
-                              - 415 INVALID_REQUEST: 지원하지 않는 Content-Type.
-                              - 409 CONCURRENT_REQUEST_CONFLICT: 동시 요청으로 DB 잠금 경합이 발생한 경우. 최신 상태를 확인한 후 다시 요청할 수 있습니다.
-                              - 500 INTERNAL_SERVER_ERROR: 서버 내부 오류.
+                              ### 오류 응답
+                              - `400 INVALID_REQUEST`: 요청 본문 누락, 변경할 수신 설정 필드 미전달, 명시적 null·Boolean 형식 오류, 중복 또는 지원하지 않는 필드가 전달된 경우
+                              - `401 INVALID_ACCESS_TOKEN`: Access Token이 없거나 형식이 올바르지 않거나 만료·폐기된 경우
+                              - `415 INVALID_REQUEST`: 지원하지 않는 요청 Content-Type인 경우
+                              - `409 CONCURRENT_REQUEST_CONFLICT`: 동시 요청으로 DB 잠금 경합이 발생한 경우. 최신 상태를 확인한 후 다시 요청할 수 있습니다.
+                              - `500 INTERNAL_SERVER_ERROR`: 서버 내부 처리 오류
                               """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
@@ -1221,23 +1228,24 @@ public interface UserApiDocs {
                     @ExampleObject(
                         value =
                             """
-                                    {
-                                      "success": true,
-                                      "meta": {
-                                        "requestId": "example-request-id",
-                                        "timestamp": "2026-12-05T10:30:00Z"
-                                      }
-                                    }
-                                    """))),
+                                                    {
+                                                      "success": true,
+                                                      "meta": {
+                                                        "requestId": "example-request-id",
+                                                        "timestamp": "2026-12-05T10:30:00Z"
+                                                      }
+                                                    }
+                                                    """))),
     @ApiResponse(
         responseCode = "400",
-        description = "INVALID_REQUEST",
+        description = "요청 본문 또는 수신 설정값이 유효하지 않음",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INVALID_REQUEST",
                         value =
                             """
                                     {
@@ -1254,13 +1262,14 @@ public interface UserApiDocs {
                                     """))),
     @ApiResponse(
         responseCode = "401",
-        description = "INVALID_ACCESS_TOKEN",
+        description = "Access Token이 없거나 유효하지 않음",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INVALID_ACCESS_TOKEN",
                         value =
                             """
                                     {
@@ -1277,13 +1286,14 @@ public interface UserApiDocs {
                                     """))),
     @ApiResponse(
         responseCode = "415",
-        description = "INVALID_REQUEST",
+        description = "지원하지 않는 요청 Content-Type",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INVALID_REQUEST",
                         value =
                             """
                                     {
@@ -1300,13 +1310,14 @@ public interface UserApiDocs {
                                     """))),
     @ApiResponse(
         responseCode = "409",
-        description = "CONCURRENT_REQUEST_CONFLICT",
+        description = "동시 요청으로 알림 수신 설정 변경 충돌",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "CONCURRENT_REQUEST_CONFLICT",
                         value =
                             """
                                     {
@@ -1323,13 +1334,14 @@ public interface UserApiDocs {
                                     """))),
     @ApiResponse(
         responseCode = "500",
-        description = "INTERNAL_SERVER_ERROR",
+        description = "서버 내부 오류",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INTERNAL_SERVER_ERROR",
                         value =
                             """
                                     {
@@ -1385,13 +1397,13 @@ public interface UserApiDocs {
                           - 로그아웃·탈퇴·세션 만료 시 발송 대상에서 제외합니다. Access Token 재발급은 등록을 유지합니다.
                           - FCM 발송을 이미 요청한 메시지는 이후 변경에 따른 완전한 취소를 보장하지 않습니다.
 
-                          ### 오류
-                          - 400 INVALID_REQUEST: 형식이 잘못된 요청.
-                          - 401 INVALID_ACCESS_TOKEN: 유효하지 않은 로그인 세션.
-                          - 409 CONCURRENT_REQUEST_CONFLICT: 이전 버전으로 다른 상태를 요청하거나 DB 잠금 경합이 발생한 경우.
-                          - 409 RESOURCE_CONFLICT: 다른 세션의 설치 등록과 충돌.
-                          - 415 INVALID_REQUEST: 지원하지 않는 Content-Type.
-                          - 500 INTERNAL_SERVER_ERROR: 서버 내부 오류.
+                          ### 오류 응답
+                          - `400 INVALID_REQUEST`: 요청 본문 누락, `fid` 또는 `expectedVersion` 필드 누락·형식 오류, 중복 또는 지원하지 않는 필드가 전달된 경우
+                          - `401 INVALID_ACCESS_TOKEN`: Access Token이 없거나 형식이 올바르지 않거나 만료·폐기된 경우
+                          - `409 CONCURRENT_REQUEST_CONFLICT`: 등록 버전이 일치하지 않는 상태 변경 요청 또는 DB 잠금 경합이 발생한 경우
+                          - `409 RESOURCE_CONFLICT`: 다른 로그인 세션의 설치 등록과 충돌한 경우
+                          - `415 INVALID_REQUEST`: 지원하지 않는 요청 Content-Type인 경우
+                          - `500 INTERNAL_SERVER_ERROR`: 서버 내부 처리 오류
                           """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
@@ -1436,13 +1448,14 @@ public interface UserApiDocs {
                 })),
     @ApiResponse(
         responseCode = "400",
-        description = "INVALID_REQUEST",
+        description = "푸시 등록 요청 필드가 유효하지 않음",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INVALID_REQUEST",
                         value =
                             """
                                             {
@@ -1459,13 +1472,14 @@ public interface UserApiDocs {
                                             """))),
     @ApiResponse(
         responseCode = "401",
-        description = "INVALID_ACCESS_TOKEN",
+        description = "Access Token이 없거나 유효하지 않음",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INVALID_ACCESS_TOKEN",
                         value =
                             """
                                             {
@@ -1489,7 +1503,8 @@ public interface UserApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples = {
                   @ExampleObject(
-                      name = "등록 버전 충돌",
+                      name = "CONCURRENT_REQUEST_CONFLICT",
+                      summary = "등록 버전 충돌",
                       value =
                           """
                                                                   {
@@ -1505,7 +1520,8 @@ public interface UserApiDocs {
                                                                   }
                                                                   """),
                   @ExampleObject(
-                      name = "설치 등록 충돌",
+                      name = "RESOURCE_CONFLICT",
+                      summary = "설치 등록 충돌",
                       value =
                           """
                                                                   {
@@ -1523,13 +1539,14 @@ public interface UserApiDocs {
                 })),
     @ApiResponse(
         responseCode = "415",
-        description = "INVALID_REQUEST",
+        description = "지원하지 않는 요청 Content-Type",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INVALID_REQUEST",
                         value =
                             """
                                             {
@@ -1546,13 +1563,14 @@ public interface UserApiDocs {
                                             """))),
     @ApiResponse(
         responseCode = "500",
-        description = "INTERNAL_SERVER_ERROR",
+        description = "서버 내부 오류",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INTERNAL_SERVER_ERROR",
                         value =
                             """
                                             {

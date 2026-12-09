@@ -67,9 +67,11 @@ public interface FocusStatisticsApiDocs {
           - 과거 한국 표준시·서머타임 변경일에도 00~23 구간은 유지하며, 실제 시간대 경계를 반영합니다. 존재하지 않는 시간 구간은 0초, 반복된 시간은 같은 한국 시각 구간에 합산합니다.
 
           ### 오류 응답
-          - `400 INVALID_REQUEST`: period 누락·미지원 값, 빈 값·중복 파라미터, 날짜 형식·유효성 또는 조회 범위 오류.
-          - `401 INVALID_ACCESS_TOKEN`: 인증 정보가 없거나 토큰·로그인 세션이 만료·폐기되는 등 유효하지 않은 경우.
-          - `500 INTERNAL_SERVER_ERROR`: 통계 조회 중 서버 내부 오류. 내부 쿼리나 예외 메시지는 응답에 포함하지 않습니다.
+          - `400 INVALID_REQUEST`: `period` 누락·허용되지 않은 값, `date` 형식·유효성 오류, 빈 값·중복 파라미터 또는 지원하지 않는 조회 기간
+          - `401 INVALID_ACCESS_TOKEN`: Access Token이 없거나 형식이 올바르지 않거나 만료·폐기된 경우
+          - `500 INTERNAL_SERVER_ERROR`: 서버 내부 처리 오류
+
+          서버 내부 쿼리나 예외 메시지는 응답에 포함하지 않습니다.
           """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
   @ApiResponses({
@@ -290,13 +292,14 @@ public interface FocusStatisticsApiDocs {
                 })),
     @ApiResponse(
         responseCode = "400",
-        description = "INVALID_REQUEST",
+        description = "요청 파라미터가 유효하지 않음",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INVALID_REQUEST",
                         value =
                             """
                             {
@@ -313,13 +316,14 @@ public interface FocusStatisticsApiDocs {
                             """))),
     @ApiResponse(
         responseCode = "401",
-        description = "INVALID_ACCESS_TOKEN",
+        description = "Access Token이 없거나 유효하지 않음",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INVALID_ACCESS_TOKEN",
                         value =
                             """
                             {
@@ -336,13 +340,14 @@ public interface FocusStatisticsApiDocs {
                             """))),
     @ApiResponse(
         responseCode = "500",
-        description = "INTERNAL_SERVER_ERROR",
+        description = "서버 내부 오류",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples =
                     @ExampleObject(
+                        name = "INTERNAL_SERVER_ERROR",
                         value =
                             """
                             {
