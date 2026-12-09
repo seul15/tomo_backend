@@ -276,7 +276,9 @@ class FocusStatisticsResponseTest {
     ApiResponse[] responses = apiMethod().getAnnotation(ApiResponses.class).value();
 
     // then
-    assertThat(responses).hasSize(4);
+    assertThat(responses)
+        .extracting(ApiResponse::responseCode)
+        .containsExactlyInAnyOrder("200", "400", "401", "500");
     for (ApiResponse response : responses) {
       ErrorCode error = errors.get(response.responseCode());
       if (error != null) {
