@@ -299,16 +299,43 @@ class FocusStatisticsQaIntegrationTest {
     extendSession(accountA, sessionId, 4);
     pollUntil(accountA, start.plusSeconds(1140));
     assertSessionStatus(sessionId, "AWAITING_EXTENSION");
+
+    drainOutbox();
+    assertRedisMatchesDatabase();
+
     changeStatus(accountA, sessionId, "COMPLETE");
     String activeId = startSession(accountA, 5, 2, 2);
     pollUntil(accountA, start.plusSeconds(1440));
     assertSessionStatus(activeId, "RESTING");
+    assertSessionStatus(sessionId, "COMPLETED");
+
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM focus_session_outbox WHERE session_id = ? "
+                    + "AND event_type = 'DELETE_SESSION' AND status = 'PENDING'",
+                Integer.class,
+                sessionId))
+        .isEqualTo(1);
+    assertThat(redisTemplate.opsForHash().entries(hashKey(sessionId)))
+        .containsEntry("users_id", accountA.userId());
+
+    Map<String, Object> beforeSynchronization = snapshot();
 
     // when
+    JsonNode beforeSync =
+        performStatistics(
+            get(PATH)
+                .param("period", "DAY")
+                .param("date", TODAY.toString())
+                .header(HttpHeaders.AUTHORIZATION, bearer(accountA)));
+    Map<String, Object> afterQuery = snapshot();
+
     JsonNode completed = requestStatistics(accountA, "DAY", TODAY);
     JsonNode other = requestStatistics(accountB, "DAY", TODAY);
 
     // then
+    assertThat(afterQuery).isEqualTo(beforeSynchronization);
+    assertThat(beforeSync).isEqualTo(completed);
     assertSessionStatus(sessionId, "COMPLETED");
     assertStatistics(completed, "DAY", TODAY, TODAY, 600, 0, 600, Map.of(6, 600L));
     assertStatistics(other, "DAY", TODAY, TODAY, 900, 0, 900, Map.of(5, 900L));
@@ -731,6 +758,32 @@ class FocusStatisticsQaIntegrationTest {
   }
 
   @Test
+  @DisplayName("BE-EDGE-38: UTC와 한국 날짜의 일·주·월 경계가 다를 때 date 생략 조회는 한국 날짜를 기준으로 집계한다")
+  void beEdge38DefaultsToKstAcrossWeekAndMonthBoundaries() throws Exception {
+    // given
+    clock.set(Instant.parse("2026-05-31T23:30:00Z"));
+    LocalDate today = LocalDate.of(2026, 6, 1);
+    LocalDate previous = today.minusDays(1);
+    TestAccount accountA = createActiveAccount();
+    TestAccount accountB = createActiveAccount();
+
+    seedFocus(accountA, FocusSessionStatus.COMPLETED, kst(previous, 7, 0), 120);
+    seedFocus(accountA, FocusSessionStatus.STOPPED, kst(today, 6, 0), 60);
+    seedFocus(accountB, FocusSessionStatus.COMPLETED, kst(today, 7, 0), 900);
+
+    // when
+    JsonNode daily = requestStatistics(accountA, "DAY", null);
+    JsonNode weekly = requestStatistics(accountA, "WEEK", null);
+    JsonNode monthly = requestStatistics(accountA, "MONTH", null);
+
+    // then
+    assertStatistics(daily, "DAY", today, today, 60, 120, 180, Map.of(6, 60L));
+    assertStatistics(weekly, "WEEK", today, today.plusDays(6), 60, 120, 180, Map.of(0, 60L));
+    assertStatistics(
+        monthly, "MONTH", today, today.withDayOfMonth(30), 60, 120, 180, Map.of(0, 60L));
+  }
+
+  @Test
   @DisplayName("BE-EDGE-38: 잘못된 period·date·중복·배열형·지원 범위 밖 입력을 400으로 거부하고 정상 조회를 유지한다")
   void beEdge38RejectsInvalidParametersWithoutMutation() throws Exception {
     // given
@@ -1008,6 +1061,12 @@ class FocusStatisticsQaIntegrationTest {
     drainOutbox();
     assertRedisMatchesDatabase();
     Map<String, Object> before = snapshot();
+    JsonNode data = performStatistics(request);
+    assertUnchanged(before);
+    return data;
+  }
+
+  private JsonNode performStatistics(MockHttpServletRequestBuilder request) throws Exception {
     MvcResult result =
         mockMvc
             .perform(request)
@@ -1018,7 +1077,6 @@ class FocusStatisticsQaIntegrationTest {
             .andExpect(jsonPath("$.meta.requestId").exists())
             .andExpect(jsonPath("$.meta.timestamp").isNotEmpty())
             .andReturn();
-    assertUnchanged(before);
     return objectMapper.readTree(result.getResponse().getContentAsString()).path("data");
   }
 
