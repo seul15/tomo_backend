@@ -805,6 +805,7 @@ class FocusStatisticsQaIntegrationTest {
         get(PATH).param("period", "DAY").param("date", TODAY.toString(), TODAY.toString()));
     requests.add(get(PATH).param("period[]", "DAY"));
     requests.add(get(PATH).param("period", "DAY").param("date[]", TODAY.toString()));
+    requests.add(get(PATH).param("period", "WEEK").param("date", "9999-12-31"));
 
     // when
     for (MockHttpServletRequestBuilder request : requests) {
@@ -818,8 +819,8 @@ class FocusStatisticsQaIntegrationTest {
   }
 
   @Test
-  @DisplayName("BE-EDGE-38: 토큰 누락·형식 오류·만료·폐기 세션은 401이며 인증 주체만 집계한다")
-  void beEdge38EnforcesAuthenticationAndOwnerIsolation() throws Exception {
+  @DisplayName("BE-EDGE-38: 토큰 누락·형식 오류·만료·폐기 세션은 401로 거부하고 원본 데이터를 유지한다")
+  void beEdge38RejectsInvalidAuthentication() throws Exception {
     // given
     TestAccount accountA = createActiveAccount();
     TestAccount accountB = createActiveAccount();
@@ -834,6 +835,7 @@ class FocusStatisticsQaIntegrationTest {
         "DELETE FROM login_sessions WHERE login_session_id = ?", revoked.loginSessionId());
 
     // when
+    // then
     assertError(get(PATH).param("period", "DAY"), 401, "INVALID_ACCESS_TOKEN");
     assertError(
         get(PATH).param("period", "DAY").header(HttpHeaders.AUTHORIZATION, "Bearer invalid"),
@@ -847,6 +849,18 @@ class FocusStatisticsQaIntegrationTest {
         get(PATH).param("period", "DAY").header(HttpHeaders.AUTHORIZATION, bearer(revoked)),
         401,
         "INVALID_ACCESS_TOKEN");
+  }
+
+  @Test
+  @DisplayName("BE-EDGE-38: 타 사용자 ID를 전달해도 인증된 본인의 집중 기록만 집계한다")
+  void beEdge38EnforcesOwnerIsolation() throws Exception {
+    // given
+    TestAccount accountA = createActiveAccount();
+    TestAccount accountB = createActiveAccount();
+    seedFocus(accountA, FocusSessionStatus.STOPPED, kst(TODAY, 7, 0), 60);
+    seedFocus(accountB, FocusSessionStatus.COMPLETED, kst(TODAY, 7, 0), 900);
+
+    // when
     JsonNode own =
         requestStatistics(
             get(PATH)
