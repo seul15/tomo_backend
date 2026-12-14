@@ -206,7 +206,7 @@ public record FocusStatisticsResponse(
               description =
                   """
                   시간·날짜 오름차순 구간 목록
-                  - `DAY` 24개, `WEEK` 월~일 7개, `MONTH` 해당 월 28~31개
+                  - `DAY` 24개, `WEEK` 월요일부터 일요일까지 7개, `MONTH` 해당 월의 전체 날짜 수에 따라 28개에서 31개
                   - 미기록 구간도 `focusSeconds=0`으로 포함
                   """,
               requiredMode = Schema.RequiredMode.REQUIRED)
