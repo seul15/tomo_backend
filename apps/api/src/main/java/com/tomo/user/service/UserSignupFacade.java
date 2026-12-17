@@ -9,6 +9,7 @@ import com.tomo.user.service.model.TokenRefreshResult;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 
 /** 가입 전용 인증, 외부 이미지 업로드, DB 가입 완료 및 기존 로그인 발급을 조정한다. */
@@ -59,7 +60,7 @@ public class UserSignupFacade {
    * @param privacyAgreed 개인정보 수집·이용 동의
    * @param file 선택 이미지 데이터
    * @return 사용자 프로필과 신규 Access·Refresh Token
-   * @throws BusinessException 토큰·입력·가입 상태 또는 이미지 저장이 유효하지 않은 경우
+   * @throws BusinessException 토큰·입력·가입 상태 또는 이미지 저장이 유효하지 않거나 동시 요청이 충돌한 경우
    */
   public SignupResult completeSignup(
       String authorization,
@@ -87,6 +88,9 @@ public class UserSignupFacade {
       userSignupService.completeSignup(userId, nickname, image);
     } catch (RuntimeException exception) {
       profileImageService.deleteQuietly(image.publicId());
+      if (exception instanceof PessimisticLockingFailureException) {
+        throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
+      }
       throw exception;
     }
 

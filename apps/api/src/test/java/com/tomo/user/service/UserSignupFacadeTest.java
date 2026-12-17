@@ -2,12 +2,15 @@ package com.tomo.user.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.tomo.common.auth.exception.AuthErrorCode;
 import com.tomo.common.auth.token.SignupTokenProvider;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
@@ -16,9 +19,12 @@ import com.tomo.user.service.model.TokenRefreshResult;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.CannotAcquireLockException;
 
 @ExtendWith(MockitoExtension.class)
 class UserSignupFacadeTest {
@@ -90,26 +96,27 @@ class UserSignupFacadeTest {
     verifyNoMoreInteractions(userSignupService);
   }
 
-  @Test
-  @DisplayName("DB 가입 처리 실패 시 신규 이미지의 보상 삭제를 요청한다")
-  void deletesNewImageWhenDatabaseFails() {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("DB 가입 실패 시 신규 이미지를 보상 삭제하고 잠금 경합은 동시 요청 충돌로 변환한다")
+  void deletesNewImageWhenDatabaseFails(boolean lockConflict) {
     // given
     SignupProfileRequest request = validRequest();
     ProfileImageService.UploadFile uploadFile =
         new ProfileImageService.UploadFile("profile.png", "image/png", new byte[] {1});
     ProfileImageService.StoredImage image =
-        new ProfileImageService.StoredImage(
-            "https://image.example/new.png", "tomo/profile-uploads/new");
+        new ProfileImageService.StoredImage("https://image.example/new.png", "tomo/profiles/new");
+    RuntimeException failure =
+        lockConflict ? new CannotAcquireLockException("잠금 경합") : new IllegalStateException("DB 오류");
+
     when(signupTokenProvider.verify("jwt")).thenReturn("member");
     when(nicknameService.validate("집중토모")).thenReturn("집중토모");
     when(profileImageService.uploadOrDefault(uploadFile)).thenReturn(image);
-    org.mockito.Mockito.doThrow(new IllegalStateException("DB 오류"))
-        .when(userSignupService)
-        .completeSignup("member", "집중토모", image);
+    doThrow(failure).when(userSignupService).completeSignup("member", "집중토모", image);
 
     // when
-    // then
-    assertThatThrownBy(
+    Throwable thrown =
+        catchThrowable(
             () ->
                 facade.completeSignup(
                     "Bearer jwt",
@@ -117,9 +124,21 @@ class UserSignupFacadeTest {
                     request.agreements().age14OrOlder(),
                     request.agreements().termsAgreed(),
                     request.agreements().privacyAgreed(),
-                    uploadFile))
-        .isInstanceOf(IllegalStateException.class);
-    verify(profileImageService).deleteQuietly("tomo/profile-uploads/new");
+                    uploadFile));
+
+    // then
+    if (lockConflict) {
+      assertThat(thrown)
+          .isInstanceOfSatisfying(
+              BusinessException.class,
+              exception ->
+                  assertThat(exception.getErrorCode())
+                      .isEqualTo(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT));
+    } else {
+      assertThat(thrown).isSameAs(failure);
+    }
+
+    verify(profileImageService).deleteQuietly(image.publicId());
     verifyNoInteractions(loginSessionFacade);
   }
 
@@ -131,7 +150,7 @@ class UserSignupFacadeTest {
         new ProfileImageService.UploadFile("profile.png", "image/png", new byte[] {1});
     ProfileImageService.StoredImage image =
         new ProfileImageService.StoredImage(
-            "https://image.example/profile.png", "tomo/profile-uploads/profile");
+            "https://image.example/profile.png", "tomo/profiles/profile");
 
     when(signupTokenProvider.verify("jwt")).thenReturn("member");
     when(nicknameService.validate("집중토모")).thenReturn("집중토모");
@@ -155,9 +174,7 @@ class UserSignupFacadeTest {
   void rejectsActiveUserBeforeInputValidation() {
     // given
     when(signupTokenProvider.verify("jwt")).thenReturn("member");
-    org.mockito.Mockito.doThrow(
-            new BusinessException(
-                com.tomo.common.auth.exception.AuthErrorCode.INVALID_SIGNUP_TOKEN))
+    doThrow(new BusinessException(AuthErrorCode.INVALID_SIGNUP_TOKEN))
         .when(userSignupService)
         .ensurePending("member");
 
@@ -166,8 +183,7 @@ class UserSignupFacadeTest {
         .isInstanceOfSatisfying(
             BusinessException.class,
             exception ->
-                assertThat(exception.getErrorCode())
-                    .isEqualTo(com.tomo.common.auth.exception.AuthErrorCode.INVALID_SIGNUP_TOKEN));
+                assertThat(exception.getErrorCode()).isEqualTo(AuthErrorCode.INVALID_SIGNUP_TOKEN));
 
     verifyNoInteractions(nicknameService, profileImageService, loginSessionFacade);
   }
