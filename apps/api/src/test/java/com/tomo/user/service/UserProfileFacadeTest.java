@@ -310,6 +310,31 @@ class UserProfileFacadeTest {
   }
 
   @Test
+  @DisplayName("프로필 DB 잠금 경합 시 신규 이미지를 정리하고 동시 요청 충돌을 반환한다")
+  void mapsConcurrentUpdateAfterUpload() {
+    // given
+    ProfileImageService.UploadFile file =
+        new ProfileImageService.UploadFile("profile.png", "image/png", new byte[] {1, 2, 3});
+    ProfileImageService.StoredImage image =
+        new ProfileImageService.StoredImage(IMAGE_URL, "new-image");
+    when(profileImageService.uploadOrDefault(file)).thenReturn(image);
+    when(userCommandService.updateProfile(USER_ID, null, image))
+        .thenThrow(new org.springframework.dao.CannotAcquireLockException("잠금 경합"));
+
+    // when
+    Throwable thrown = catchThrowable(() -> facade.updateProfile(USER_ID, null, false, file));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT));
+    verify(userCommandService).deleteUnreferencedImage("new-image");
+  }
+
+  @Test
   @DisplayName("닉네임과 이미지를 함께 변경하면 DB 저장 성공 후 이전 이미지를 정리한다")
   void updatesNicknameAndImageBeforeCleaningPreviousImage() {
     // given
@@ -340,7 +365,7 @@ class UserProfileFacadeTest {
     String nickname = "새로운토모";
     ProfileImageService.UploadFile file =
         new ProfileImageService.UploadFile("profile.png", "image/png", new byte[] {1, 2, 3});
-    doThrow(new BusinessException(CommonErrorCode.RESOURCE_CONFLICT))
+    doThrow(new BusinessException(UserErrorCode.DUPLICATE_NICKNAME))
         .when(userCommandService)
         .ensureProfileEditable(USER_ID, nickname);
 
@@ -352,7 +377,7 @@ class UserProfileFacadeTest {
         .isInstanceOfSatisfying(
             BusinessException.class,
             exception ->
-                assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.RESOURCE_CONFLICT));
+                assertThat(exception.getErrorCode()).isEqualTo(UserErrorCode.DUPLICATE_NICKNAME));
     verifyNoInteractions(profileImageService);
     verify(userCommandService, never()).updateProfile(anyString(), any(), any());
     verify(userCommandService, never()).deleteUnreferencedImage(any());

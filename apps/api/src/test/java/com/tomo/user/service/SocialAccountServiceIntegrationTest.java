@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
+import com.tomo.user.client.SocialProviderClient;
 import com.tomo.user.entity.AccountStatus;
 import com.tomo.user.entity.SocialIdentity;
 import com.tomo.user.entity.SocialProvider;
@@ -70,8 +71,12 @@ class SocialAccountServiceIntegrationTest {
     createdSubjects.add(subject);
 
     // when
-    Account first = service.findOrCreate(SocialProvider.GOOGLE, subject);
-    Account second = service.findOrCreate(SocialProvider.GOOGLE, subject);
+    Account first =
+        service.findOrCreate(
+            SocialProvider.GOOGLE, new SocialProviderClient.Identity(subject, null, false));
+    Account second =
+        service.findOrCreate(
+            SocialProvider.GOOGLE, new SocialProviderClient.Identity(subject, null, false));
 
     // then
     assertThat(first.userId()).isEqualTo(second.userId());
@@ -79,6 +84,56 @@ class SocialAccountServiceIntegrationTest {
     assertThat(identities.findByProviderAndProviderSubject(SocialProvider.GOOGLE, subject))
         .map(SocialIdentity::getUserId)
         .contains(first.userId());
+    assertThat(identities.findByUserId(first.userId()).orElseThrow().getEmail()).isNull();
+  }
+
+  @Test
+  @DisplayName("가입 대기 및 가입 완료 계정에서 검증 이메일 저장·갱신·누락·삭제를 처리한다")
+  void synchronizesEmail() {
+    // given
+    String subject = "google-" + UUID.randomUUID();
+    createdSubjects.add(subject);
+    Account pending =
+        service.findOrCreate(
+            SocialProvider.GOOGLE,
+            new SocialProviderClient.Identity(subject, "first@example.com", false));
+    assertThat(identities.findByUserId(pending.userId()).orElseThrow().getEmail())
+        .isEqualTo("first@example.com");
+    service.findOrCreate(
+        SocialProvider.GOOGLE,
+        new SocialProviderClient.Identity(subject, "pending@example.com", false));
+    assertThat(identities.findByUserId(pending.userId()).orElseThrow().getEmail())
+        .isEqualTo("pending@example.com");
+    jdbcTemplate.update(
+        "update users set account_status = 'ACTIVE', nickname = ? where users_id = ?",
+        pending.userId(),
+        pending.userId());
+
+    // when
+    Account active =
+        service.findOrCreate(
+            SocialProvider.GOOGLE,
+            new SocialProviderClient.Identity(subject, "new@example.com", false));
+
+    // then
+    assertThat(active.userId()).isEqualTo(pending.userId());
+    assertThat(identities.findByUserId(active.userId()).orElseThrow().getEmail())
+        .isEqualTo("new@example.com");
+
+    // when
+    service.findOrCreate(
+        SocialProvider.GOOGLE, new SocialProviderClient.Identity(subject, null, false));
+
+    // then
+    assertThat(identities.findByUserId(active.userId()).orElseThrow().getEmail())
+        .isEqualTo("new@example.com");
+
+    // when
+    service.findOrCreate(
+        SocialProvider.GOOGLE, new SocialProviderClient.Identity(subject, null, true));
+
+    // then
+    assertThat(identities.findByUserId(active.userId()).orElseThrow().getEmail()).isNull();
   }
 
   @Test
@@ -127,7 +182,9 @@ class SocialAccountServiceIntegrationTest {
     String subject = "google-" + UUID.randomUUID();
     createdSubjects.add(subject);
 
-    Account previous = service.findOrCreate(SocialProvider.GOOGLE, subject);
+    Account previous =
+        service.findOrCreate(
+            SocialProvider.GOOGLE, new SocialProviderClient.Identity(subject, null, false));
 
     deletedUserIds.add(previous.userId());
 
@@ -135,7 +192,9 @@ class SocialAccountServiceIntegrationTest {
         "update users set account_status = 'DELETE' where users_id = ?", previous.userId());
 
     // when
-    Account recreated = service.findOrCreate(SocialProvider.GOOGLE, subject);
+    Account recreated =
+        service.findOrCreate(
+            SocialProvider.GOOGLE, new SocialProviderClient.Identity(subject, null, false));
 
     // then
     assertThat(recreated.userId()).isNotEqualTo(previous.userId());
@@ -153,7 +212,9 @@ class SocialAccountServiceIntegrationTest {
     String subject = "google-" + UUID.randomUUID();
     createdSubjects.add(subject);
 
-    Account previous = service.findOrCreate(SocialProvider.GOOGLE, subject);
+    Account previous =
+        service.findOrCreate(
+            SocialProvider.GOOGLE, new SocialProviderClient.Identity(subject, null, false));
     deletedUserIds.add(previous.userId());
 
     jdbcTemplate.update(
@@ -207,7 +268,8 @@ class SocialAccountServiceIntegrationTest {
   private Object executeLogin(CountDownLatch start, String subject) throws Exception {
     start.await();
     try {
-      return service.findOrCreate(SocialProvider.GOOGLE, subject);
+      return service.findOrCreate(
+          SocialProvider.GOOGLE, new SocialProviderClient.Identity(subject, null, false));
     } catch (BusinessException exception) {
       return exception.getErrorCode();
     }

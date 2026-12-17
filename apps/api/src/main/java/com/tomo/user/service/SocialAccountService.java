@@ -3,6 +3,7 @@ package com.tomo.user.service;
 import com.tomo.common.auth.exception.AuthErrorCode;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
+import com.tomo.user.client.SocialProviderClient.Identity;
 import com.tomo.user.entity.AccountStatus;
 import com.tomo.user.entity.SocialIdentity;
 import com.tomo.user.entity.SocialProvider;
@@ -40,15 +41,17 @@ public class SocialAccountService {
   /**
    * 소셜 계정을 조회하고, 처음 로그인한 경우 PENDING 계정을 생성한다.
    *
-   * <p>DELETE 회원의 연결을 교체할 때는 최신 연결 정보를 재확인한다.
+   * <p>사용자 행 잠금 아래 제공자가 검증한 표시용 이메일을 동기화한다. 이메일 미제공 시 기존 값을 유지하며, 제공자가 이메일 사용 불가를 명시한 경우에는 삭제한다.
+   * DELETE 회원의 연결을 교체할 때는 최신 연결 정보를 재확인한다.
    *
    * @param provider Google 또는 Kakao
-   * @param subject 제공자가 검증한 사용자 고유 ID
+   * @param profile 제공자가 검증한 사용자 식별 정보와 선택 이메일
    * @return 로그인할 회원 상태와 프로필
    * @throws BusinessException 로그인 금지, 식별값 오류 또는 동시 연결 충돌
    */
   @Transactional
-  public Account findOrCreate(SocialProvider provider, String subject) {
+  public Account findOrCreate(SocialProvider provider, Identity profile) {
+    String subject = profile == null ? null : profile.providerSubject();
     if (provider == null || subject == null || subject.isBlank() || subject.length() > 255) {
       throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
     }
@@ -68,6 +71,9 @@ public class SocialAccountService {
 
       if (user.getAccountStatus() == AccountStatus.PENDING
           || user.getAccountStatus() == AccountStatus.ACTIVE) {
+        if (profile.email() != null || profile.clearEmail()) {
+          socialIdentityRepository.updateEmail(user.getId(), profile.email());
+        }
         return new Account(
             user.getId(), user.getAccountStatus(), user.getNickname(), user.getProfileImage());
       }
@@ -90,10 +96,8 @@ public class SocialAccountService {
     User pending = userRepository.saveAndFlush(new User(LocalDateTime.now(ZoneOffset.UTC)));
 
     try {
-      // 소셜 이메일은 저장하지 않고 제공자 고유 ID만 연결한다.
       socialIdentityRepository.saveAndFlush(
-          new SocialIdentity(pending.getId(), provider, subject, null));
-
+          new SocialIdentity(pending.getId(), provider, subject, profile.email()));
     } catch (DataIntegrityViolationException exception) {
       if (MySqlDuplicateKeyDetector.isDuplicateKey(exception)) {
         throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);

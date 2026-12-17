@@ -10,6 +10,7 @@ import com.tomo.user.service.model.UserProfileResult;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -98,6 +99,9 @@ public class UserProfileFacade {
     } catch (RuntimeException exception) {
       if (image != null) {
         userCommandService.deleteUnreferencedImage(image.publicId());
+      }
+      if (exception instanceof PessimisticLockingFailureException) {
+        throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
       }
       throw exception;
     }

@@ -19,6 +19,9 @@ public enum UserErrorCode implements ErrorCode {
   /** 다른 사용자의 계정을 탈퇴시킬 권한이 없습니다. */
   ACCOUNT_DELETION_FORBIDDEN(403, "다른 사용자의 계정을 탈퇴시킬 권한이 없습니다."),
 
+  /** 이미 사용 중인 닉네임입니다. */
+  DUPLICATE_NICKNAME(409, "이미 사용 중인 닉네임입니다."),
+
   /** 이미 탈퇴 처리된 회원입니다. */
   ACCOUNT_ALREADY_WITHDRAWN(409, "이미 탈퇴 처리된 회원입니다.");
 

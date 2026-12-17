@@ -20,6 +20,7 @@ import com.tomo.user.entity.DocumentPublicationStatus;
 import com.tomo.user.entity.DocumentVersion;
 import com.tomo.user.entity.User;
 import com.tomo.user.entity.UserAgreement;
+import com.tomo.user.exception.UserErrorCode;
 import com.tomo.user.repository.DocumentVersionRepository;
 import com.tomo.user.repository.UserAgreementRepository;
 import com.tomo.user.repository.UserRepository;
@@ -157,8 +158,7 @@ class UserSignupServiceTest {
         .isInstanceOfSatisfying(
             BusinessException.class,
             exception ->
-                assertThat(exception.getErrorCode())
-                    .isEqualTo(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT));
+                assertThat(exception.getErrorCode()).isEqualTo(UserErrorCode.DUPLICATE_NICKNAME));
 
     verify(nicknameService).isAvailable("집중토모", "member");
     verifyNoInteractions(documentVersionRepository, userAgreementRepository);
@@ -245,7 +245,7 @@ class UserSignupServiceTest {
   }
 
   @Test
-  @DisplayName("MySQL 중복 키 오류는 409 CONCURRENT_REQUEST_CONFLICT로 반환한다")
+  @DisplayName("MySQL 닉네임 중복 키 오류는 409 DUPLICATE_NICKNAME으로 반환한다")
   void handlesDuplicateKeyAsConflict() {
     // given
     prepareSignupForDatabaseFailure();
@@ -274,8 +274,7 @@ class UserSignupServiceTest {
         .isInstanceOfSatisfying(
             BusinessException.class,
             exception ->
-                assertThat(exception.getErrorCode())
-                    .isEqualTo(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT));
+                assertThat(exception.getErrorCode()).isEqualTo(UserErrorCode.DUPLICATE_NICKNAME));
 
     verifyNoInteractions(userAgreementRepository);
   }

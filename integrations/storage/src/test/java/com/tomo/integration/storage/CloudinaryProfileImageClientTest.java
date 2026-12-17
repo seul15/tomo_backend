@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -27,7 +28,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class CloudinaryProfileImageClientTest {
 
-  private static final String PUBLIC_ID = "tomo/profile-uploads/test-id";
+  private static final String PUBLIC_ID = "tomo/profiles/test-id";
   private static final String IMAGE_URL = "https://example.com/test.png";
 
   @Mock private Cloudinary cloudinary;
@@ -50,11 +51,19 @@ class CloudinaryProfileImageClientTest {
                 "secure_url", IMAGE_URL,
                 "public_id", PUBLIC_ID));
 
-    var result = client.upload(new byte[] {1, 2, 3});
+    CloudinaryProfileImageClient.UploadedImage result = client.upload(new byte[] {1, 2, 3});
 
     assertThat(result.url()).isEqualTo(IMAGE_URL);
     assertThat(result.publicId()).isEqualTo(PUBLIC_ID);
-    verify(uploader).upload(any(byte[].class), anyMap());
+    verify(uploader)
+        .upload(
+            any(byte[].class),
+            argThat(
+                options ->
+                    "tomo/profiles".equals(options.get("asset_folder"))
+                        && options.get("public_id") instanceof String publicId
+                        && publicId.startsWith("tomo/profiles/")
+                        && Boolean.FALSE.equals(options.get("overwrite"))));
   }
 
   @Test
@@ -135,12 +144,13 @@ class CloudinaryProfileImageClientTest {
 
     when(response.get("next_cursor")).thenReturn("next-page");
 
-    var result = client.list(null);
+    CloudinaryProfileImageClient.AssetPage result = client.list(null);
 
     assertThat(result.assets()).hasSize(1);
     assertThat(result.assets().get(0).publicId()).isEqualTo(PUBLIC_ID);
     assertThat(result.assets().get(0).createdAt()).isEqualTo(Instant.parse("2026-11-28T00:00:00Z"));
     assertThat(result.nextCursor()).isEqualTo("next-page");
+    verify(api).resources(argThat(options -> "tomo/profiles/".equals(options.get("prefix"))));
   }
 
   @Test

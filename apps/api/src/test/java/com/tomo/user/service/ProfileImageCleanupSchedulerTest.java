@@ -48,17 +48,14 @@ class ProfileImageCleanupSchedulerTest {
         .thenReturn(
             new AssetPage(
                 List.of(
-                    new Asset("tomo/profile-uploads/old", Instant.parse("2026-11-27T00:00:00Z")),
-                    new Asset(
-                        "tomo/profile-uploads/referenced", Instant.parse("2026-11-27T00:00:00Z")),
-                    new Asset(
-                        "tomo/profile-uploads/recent", Instant.parse("2026-11-29T00:00:00Z"))),
+                    new Asset("tomo/profiles/old", Instant.parse("2026-11-27T00:00:00Z")),
+                    new Asset("tomo/profiles/referenced", Instant.parse("2026-11-27T00:00:00Z")),
+                    new Asset("tomo/profiles/recent", Instant.parse("2026-11-29T00:00:00Z"))),
                 null));
 
     when(userRepository.existsByProfileImagePublicIdAndAccountStatusNot(
             anyString(), eq(AccountStatus.DELETE)))
-        .thenAnswer(
-            invocation -> "tomo/profile-uploads/referenced".equals(invocation.getArgument(0)));
+        .thenAnswer(invocation -> "tomo/profiles/referenced".equals(invocation.getArgument(0)));
 
     ProfileImageCleanupScheduler scheduler =
         new ProfileImageCleanupScheduler(client, userRepository, redissonClient, CLOCK);
@@ -67,9 +64,9 @@ class ProfileImageCleanupSchedulerTest {
     scheduler.cleanUnreferencedImages();
 
     // then
-    verify(client).delete("tomo/profile-uploads/old");
-    verify(client, never()).delete("tomo/profile-uploads/referenced");
-    verify(client, never()).delete("tomo/profile-uploads/recent");
+    verify(client).delete("tomo/profiles/old");
+    verify(client, never()).delete("tomo/profiles/referenced");
+    verify(client, never()).delete("tomo/profiles/recent");
     verify(lock).unlock();
   }
 
@@ -102,16 +99,13 @@ class ProfileImageCleanupSchedulerTest {
     when(client.list(null))
         .thenReturn(
             new AssetPage(
-                List.of(
-                    new Asset("tomo/profile-uploads/first", Instant.parse("2026-11-27T00:00:00Z"))),
+                List.of(new Asset("tomo/profiles/first", Instant.parse("2026-11-27T00:00:00Z"))),
                 "next-page"));
 
     when(client.list("next-page"))
         .thenReturn(
             new AssetPage(
-                List.of(
-                    new Asset(
-                        "tomo/profile-uploads/second", Instant.parse("2026-11-27T00:00:00Z"))),
+                List.of(new Asset("tomo/profiles/second", Instant.parse("2026-11-27T00:00:00Z"))),
                 null));
 
     ProfileImageCleanupScheduler scheduler =
@@ -123,8 +117,8 @@ class ProfileImageCleanupSchedulerTest {
     // then
     verify(client).list(null);
     verify(client).list("next-page");
-    verify(client).delete("tomo/profile-uploads/first");
-    verify(client).delete("tomo/profile-uploads/second");
+    verify(client).delete("tomo/profiles/first");
+    verify(client).delete("tomo/profiles/second");
     verify(lock).unlock();
   }
 
@@ -140,11 +134,11 @@ class ProfileImageCleanupSchedulerTest {
         .thenReturn(
             new AssetPage(
                 List.of(
-                    new Asset("tomo/profile-uploads/failed", Instant.parse("2026-11-27T00:00:00Z")),
-                    new Asset("tomo/profile-uploads/next", Instant.parse("2026-11-27T00:00:00Z"))),
+                    new Asset("tomo/profiles/failed", Instant.parse("2026-11-27T00:00:00Z")),
+                    new Asset("tomo/profiles/next", Instant.parse("2026-11-27T00:00:00Z"))),
                 null));
 
-    doThrow(new java.io.IOException("삭제 실패")).when(client).delete("tomo/profile-uploads/failed");
+    doThrow(new java.io.IOException("삭제 실패")).when(client).delete("tomo/profiles/failed");
 
     ProfileImageCleanupScheduler scheduler =
         new ProfileImageCleanupScheduler(client, userRepository, redissonClient, CLOCK);
@@ -153,8 +147,8 @@ class ProfileImageCleanupSchedulerTest {
     scheduler.cleanUnreferencedImages();
 
     // then
-    verify(client).delete("tomo/profile-uploads/failed");
-    verify(client).delete("tomo/profile-uploads/next");
+    verify(client).delete("tomo/profiles/failed");
+    verify(client).delete("tomo/profiles/next");
     verify(lock).unlock();
   }
 }

@@ -18,6 +18,8 @@ import com.tomo.user.exception.UserErrorCode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.util.MultiValueMap;
@@ -43,6 +45,8 @@ class KakaoSocialProviderClientTest {
 
     // then
     assertThat(identity.providerSubject()).isEqualTo("12345");
+    assertThat(identity.email()).isNull();
+    assertThat(identity.clearEmail()).isFalse();
 
     verify(http)
         .postForm(
@@ -54,6 +58,38 @@ class KakaoSocialProviderClientTest {
                         && "code".equals(form.getFirst("code"))
                         && "https://example.com/oauth/kakao"
                             .equals(form.getFirst("redirect_uri"))));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "'{\"email\":\"user@example.com\",\"is_email_valid\":true,\"is_email_verified\":true}',"
+        + " user@example.com, false",
+    "'{\"email_needs_agreement\":true}', , true",
+    "'{\"email\":\"user@example.com\",\"is_email_valid\":false,\"is_email_verified\":true}', ,"
+        + " true",
+    "'{\"email\":\"user@example.com\",\"is_email_valid\":true,\"is_email_verified\":false}', ,"
+        + " true",
+    "'{\"email\":\"user@example.com\"}', , false",
+    "'{\"email\":123,\"is_email_valid\":true,\"is_email_verified\":true}', , false"
+  })
+  @DisplayName("Kakao 이메일 제공·동의·유효성·검증 상태를 구분한다")
+  void handlesEmailClaims(String account, String expectedEmail, boolean clearEmail)
+      throws Exception {
+    // given
+    when(http.postForm(eq("https://kauth.kakao.com/oauth/token"), any(MultiValueMap.class)))
+        .thenReturn(mapper.readTree("{\"access_token\":\"kakao-access\"}"));
+    when(http.getProfile("https://kapi.kakao.com/v2/user/me", "kakao-access"))
+        .thenReturn(mapper.readTree("{\"id\":12345,\"kakao_account\":" + account + "}"));
+    KakaoSocialProviderClient client =
+        new KakaoSocialProviderClient(http, "rest-api-key", "", "https://example.com/oauth/kakao");
+
+    // when
+    SocialProviderClient.Identity identity = client.authenticateAuthorizationCode("code", null);
+
+    // then
+    assertThat(identity.providerSubject()).isEqualTo("12345");
+    assertThat(identity.email()).isEqualTo(expectedEmail);
+    assertThat(identity.clearEmail()).isEqualTo(clearEmail);
   }
 
   @Test

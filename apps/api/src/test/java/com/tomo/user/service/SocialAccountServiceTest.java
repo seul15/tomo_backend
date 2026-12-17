@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import com.tomo.common.auth.exception.AuthErrorCode;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
+import com.tomo.user.client.SocialProviderClient;
 import com.tomo.user.entity.AccountStatus;
 import com.tomo.user.entity.SocialIdentity;
 import com.tomo.user.entity.SocialProvider;
@@ -46,7 +47,9 @@ class SocialAccountServiceTest {
     SocialAccountService service = new SocialAccountService(users, identities);
 
     // when
-    Account result = service.findOrCreate(SocialProvider.GOOGLE, "google-1");
+    Account result =
+        service.findOrCreate(
+            SocialProvider.GOOGLE, new SocialProviderClient.Identity("google-1", null, false));
 
     // then
     assertThat(result.userId()).isEqualTo("user-1");
@@ -67,7 +70,10 @@ class SocialAccountServiceTest {
 
     // when
     // then
-    assertThatThrownBy(() -> service.findOrCreate(SocialProvider.KAKAO, "42"))
+    assertThatThrownBy(
+            () ->
+                service.findOrCreate(
+                    SocialProvider.KAKAO, new SocialProviderClient.Identity("42", null, false)))
         .isInstanceOfSatisfying(
             BusinessException.class,
             ex -> assertThat(ex.getErrorCode()).isEqualTo(AuthErrorCode.SOCIAL_LOGIN_FORBIDDEN));
@@ -92,7 +98,9 @@ class SocialAccountServiceTest {
         .thenReturn(Optional.of(identity));
 
     // when
-    Account result = service.findOrCreate(SocialProvider.KAKAO, "42");
+    Account result =
+        service.findOrCreate(
+            SocialProvider.KAKAO, new SocialProviderClient.Identity("42", null, false));
 
     // then
     assertThat(result.userId()).isEqualTo("new-id");
@@ -119,7 +127,10 @@ class SocialAccountServiceTest {
 
     // when
     // then
-    assertThatThrownBy(() -> service.findOrCreate(SocialProvider.KAKAO, "42"))
+    assertThatThrownBy(
+            () ->
+                service.findOrCreate(
+                    SocialProvider.KAKAO, new SocialProviderClient.Identity("42", null, false)))
         .isInstanceOfSatisfying(
             BusinessException.class,
             ex ->
@@ -135,7 +146,11 @@ class SocialAccountServiceTest {
 
     // when
     // then
-    assertThatThrownBy(() -> service.findOrCreate(SocialProvider.GOOGLE, "x".repeat(256)))
+    assertThatThrownBy(
+            () ->
+                service.findOrCreate(
+                    SocialProvider.GOOGLE,
+                    new SocialProviderClient.Identity("x".repeat(256), null, false)))
         .isInstanceOf(BusinessException.class);
     verifyNoInteractions(users, identities);
   }

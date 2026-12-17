@@ -11,6 +11,7 @@ import com.tomo.user.entity.DocumentVersion;
 import com.tomo.user.entity.User;
 import com.tomo.user.entity.UserAgreement;
 import com.tomo.user.exception.MySqlDuplicateKeyDetector;
+import com.tomo.user.exception.UserErrorCode;
 import com.tomo.user.repository.DocumentVersionRepository;
 import com.tomo.user.repository.UserAgreementRepository;
 import com.tomo.user.repository.UserRepository;
@@ -97,7 +98,7 @@ public class UserSignupService {
     requirePending(user);
 
     if (!nicknameService.isAvailable(nickname, userId)) {
-      throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
+      throw new BusinessException(UserErrorCode.DUPLICATE_NICKNAME);
     }
 
     List<UserAgreement> records = new ArrayList<>(AgreementType.values().length);
@@ -122,6 +123,14 @@ public class UserSignupService {
       if (updated != 1) {
         throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
       }
+    } catch (DataIntegrityViolationException exception) {
+      if (MySqlDuplicateKeyDetector.isDuplicateKey(exception)) {
+        throw new BusinessException(UserErrorCode.DUPLICATE_NICKNAME);
+      }
+      throw exception;
+    }
+
+    try {
       userAgreementRepository.saveAll(records);
       userAgreementRepository.flush();
       notificationSettingsAccessService.initialize(userId);

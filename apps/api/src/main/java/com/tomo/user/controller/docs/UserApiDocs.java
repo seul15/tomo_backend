@@ -72,6 +72,7 @@ public interface UserApiDocs {
           - 프로필과 동의·확인 이력 세 건을 저장하고 모든 DB 처리가 성공한 경우에만 `ACTIVE`로 전환하며 이미 가입 완료된 계정의 중복 요청은 새 프로필·동의 이력을 만들지 않습니다.
           - `file`이 없으면 Cloudinary에 등록된 서비스 기본 프로필 이미지 URL을 적용하며 서비스 기본 이미지 파일은 삭제하지 않습니다.
           - Cloudinary 업로드는 회원 DB 트랜잭션 밖에서 수행해 성공 시 이미지 URL과 public ID를 저장하고, 업로드 후 가입 DB 저장에 실패하면 신규 이미지를 보상 삭제하며 삭제 실패 파일은 미연결 파일 정리 대상으로 남깁니다.
+          - 소셜 로그인에서 검증되어 저장된 이메일은 가입 완료 후 프로필 조회에서 반환되며 이메일이 없어도 가입할 수 있습니다.
           - 가입 완료 DB 커밋 후 기존 세션 발급 기능으로 자동 로그인을 처리하며, DB 커밋 후 로그인 토큰 발급에 실패해도 완료된 가입 상태는 유지되어 사용자는 기존 Google·Kakao 소셜 로그인으로 다시 인증할 수 있습니다.
 
           ### 응답 및 프론트 연동
@@ -85,6 +86,7 @@ public interface UserApiDocs {
           - `400 INVALID_IMAGE_FILE`: 비어 있거나 손상된 이미지, 이미지 검증 조건 위반
           - `401 INVALID_SIGNUP_TOKEN`: 가입 토큰 검증 실패 또는 가입 완료/무효 계정
           - `403 PROFILE_CREATE_FORBIDDEN`: 가입 대상 프로필 변경 권한 없음 (명세상 정의)
+          - `409 DUPLICATE_NICKNAME`: 이미 사용 중인 닉네임
           - `409 CONCURRENT_REQUEST_CONFLICT`: 가입 완료 중 동시 요청 충돌
           - `413 IMAGE_FILE_TOO_LARGE`: 업로드 허용 용량 초과
           - `415 UNSUPPORTED_IMAGE_FORMAT`: 허용하지 않는 확장자·이미지 포맷·애니메이션
@@ -255,6 +257,22 @@ public interface UserApiDocs {
                               "timestamp": "2026-11-29T00:00:00Z"
                             }
                           }
+                          """),
+                  @ExampleObject(
+                      name = "DUPLICATE_NICKNAME",
+                      value =
+                          """
+                          {
+                            "success": false,
+                            "error": {
+                              "code": "DUPLICATE_NICKNAME",
+                              "message": "이미 사용 중인 닉네임입니다."
+                            },
+                            "meta": {
+                              "requestId": "req_01J9ABCDEF",
+                              "timestamp": "2026-11-29T00:00:00Z"
+                            }
+                          }
                           """)
                 })),
     @ApiResponse(
@@ -382,7 +400,7 @@ public interface UserApiDocs {
           ### 응답 및 프론트 연동
           - `data`에는 `nickname`, `profileImageUrl`, `email`, `provider`(`GOOGLE` 또는 `KAKAO`), `notificationEnabled`, `pushEnabled`, `pushRegistrationVersion`이 포함되며 사용자 ID와 로그인 토큰은 포함되지 않습니다.
           - `profileImageUrl`은 신규 가입 완료 시 이미지 파일을 등록하지 않았다면 서비스 기본 이미지 URL이 저장되나 기존 데이터에 값이 없는 경우 `null`일 수 있습니다.
-          - `email`은 현재 Google·Kakao 소셜 로그인에서 새로 저장하지 않아 `null`일 수 있으므로 프론트에서는 `profileImageUrl`과 `email`의 `null` 상태를 처리해야 합니다.
+          - `email`은 제공자가 검증한 이메일이 저장되며 이메일 미제공 또는 동의하지 않은 경우 `null`일 수 있으므로 프론트에서는 `profileImageUrl`과 `email`의 `null` 상태를 처리해야 합니다.
           - `notificationEnabled`는 현재 To-do 알림 수신 설정으로 시스템 알림에는 적용하지 않으며 `pushEnabled`는 계정의 브라우저 푸시 수신 설정(기본 `false`)입니다.
           - `pushRegistrationVersion`은 현재 로그인 세션의 등록 변경 버전으로 변경 이력이 없으면 `null`이며 프론트에서 임의로 생성하지 않습니다.
 
@@ -578,7 +596,8 @@ public interface UserApiDocs {
           - `400 INVALID_IMAGE_FILE`: 빈 이미지·복수 파일 또는 이미지 내용 검증 실패
           - `401 INVALID_ACCESS_TOKEN`: Access Token이 없거나 형식이 올바르지 않거나 만료·폐기된 경우
           - `403 PROFILE_UPDATE_FORBIDDEN`: 프로필을 수정할 수 없는 계정 상태인 경우
-          - `409 RESOURCE_CONFLICT`: 닉네임 중복 또는 동시 변경 충돌이 발생한 경우
+          - `409 DUPLICATE_NICKNAME`: 이미 사용 중인 닉네임
+          - `409 CONCURRENT_REQUEST_CONFLICT`: 동시 프로필 변경 충돌이 발생한 경우
           - `413 IMAGE_FILE_TOO_LARGE`: 이미지 파일 크기가 5 MiB를 초과한 경우
           - `415 UNSUPPORTED_IMAGE_FORMAT`: 지원하지 않는 이미지 형식 또는 애니메이션 파일인 경우
           - `415 INVALID_REQUEST`: 요청 또는 JSON 파트의 Content-Type이 지원되지 않는 경우
@@ -707,14 +726,30 @@ public interface UserApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples = {
                   @ExampleObject(
-                      name = "RESOURCE_CONFLICT",
+                      name = "CONCURRENT_REQUEST_CONFLICT",
                       value =
                           """
                           {
                             "success": false,
                             "error": {
-                              "code": "RESOURCE_CONFLICT",
-                              "message": "현재 리소스 상태와 요청이 충돌합니다."
+                              "code": "CONCURRENT_REQUEST_CONFLICT",
+                              "message": "동일한 리소스에 대한 요청이 동시에 처리되어 충돌이 발생했습니다."
+                            },
+                            "meta": {
+                              "requestId": "req_01J9ABCDEF",
+                              "timestamp": "2026-12-04T00:00:00Z"
+                            }
+                          }
+                          """),
+                  @ExampleObject(
+                      name = "DUPLICATE_NICKNAME",
+                      value =
+                          """
+                          {
+                            "success": false,
+                            "error": {
+                              "code": "DUPLICATE_NICKNAME",
+                              "message": "이미 사용 중인 닉네임입니다."
                             },
                             "meta": {
                               "requestId": "req_01J9ABCDEF",

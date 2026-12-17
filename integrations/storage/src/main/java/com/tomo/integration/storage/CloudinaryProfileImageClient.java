@@ -12,7 +12,7 @@ import java.util.UUID;
 
 /** Cloudinary Java SDK 호출만 담당하는 프로필 이미지 연동 클래스. */
 public final class CloudinaryProfileImageClient {
-  private static final String FOLDER = "tomo/profile-uploads";
+  private static final String FOLDER = "tomo/profiles";
   private static final String PREFIX = FOLDER + "/";
   private final Cloudinary cloudinary;
 
@@ -59,6 +59,8 @@ public final class CloudinaryProfileImageClient {
                 ObjectUtils.asMap(
                     "public_id",
                     PREFIX + UUID.randomUUID(),
+                    "asset_folder",
+                    FOLDER,
                     "resource_type",
                     "image",
                     "overwrite",

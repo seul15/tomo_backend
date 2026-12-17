@@ -161,7 +161,7 @@ class UserCommandServiceTest {
         .isInstanceOfSatisfying(
             BusinessException.class,
             exception ->
-                assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.RESOURCE_CONFLICT));
+                assertThat(exception.getErrorCode()).isEqualTo(UserErrorCode.DUPLICATE_NICKNAME));
     verifyNoInteractions(profileImageService);
   }
 
@@ -184,13 +184,13 @@ class UserCommandServiceTest {
         .isInstanceOfSatisfying(
             BusinessException.class,
             exception ->
-                assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.RESOURCE_CONFLICT));
+                assertThat(exception.getErrorCode()).isEqualTo(UserErrorCode.DUPLICATE_NICKNAME));
     verify(userRepository).findByIdForUpdate(USER_ID);
     verifyNoMoreInteractions(userRepository);
   }
 
   @Test
-  @DisplayName("닉네임 조회 이후 발생한 MySQL UNIQUE 충돌도 RESOURCE_CONFLICT로 변환한다")
+  @DisplayName("닉네임 조회 이후 발생한 MySQL UNIQUE 충돌도 DUPLICATE_NICKNAME으로 변환한다")
   void mapsDuplicateKeyDuringUpdate() {
     // given
     User user = activeUser();
@@ -210,7 +210,30 @@ class UserCommandServiceTest {
         .isInstanceOfSatisfying(
             BusinessException.class,
             exception ->
-                assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.RESOURCE_CONFLICT));
+                assertThat(exception.getErrorCode()).isEqualTo(UserErrorCode.DUPLICATE_NICKNAME));
+  }
+
+  @Test
+  @DisplayName("프로필 갱신 결과가 0건이면 동시 변경 충돌을 반환한다")
+  void rejectsConcurrentProfileUpdate() {
+    // given
+    User user = activeUser();
+    when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
+    when(nicknameService.validate("NewTomo")).thenReturn("NewTomo");
+    when(nicknameService.isAvailable("NewTomo", USER_ID)).thenReturn(true);
+    when(userRepository.updateActiveProfile(USER_ID, "NewTomo", "old-url", "old-id", NOW))
+        .thenReturn(0);
+
+    // when
+    Throwable thrown = catchThrowable(() -> service.updateProfile(USER_ID, "NewTomo", null));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT));
   }
 
   @Test

@@ -38,6 +38,7 @@ import com.tomo.todo.entity.TodoPriority;
 import com.tomo.todo.repository.TodoRepository;
 import com.tomo.todo.service.TodoAccessService;
 import com.tomo.todo.service.TodoCommandService;
+import com.tomo.user.client.SocialProviderClient;
 import com.tomo.user.entity.AccountStatus;
 import com.tomo.user.entity.DocumentVersion;
 import com.tomo.user.entity.LoginSession;
@@ -301,7 +302,9 @@ class UserWithdrawalPersistenceTest {
     Throwable refreshFailure =
         catchThrowable(() -> sessionService.requireRefreshSessionForUpdate(sessionId));
     SocialAccountService.Account rejoined =
-        accountService.findOrCreate(SocialProvider.GOOGLE, "rejoin-subject");
+        accountService.findOrCreate(
+            SocialProvider.GOOGLE,
+            new SocialProviderClient.Identity("rejoin-subject", null, false));
 
     // then
     assertThat(validAccess).isFalse();

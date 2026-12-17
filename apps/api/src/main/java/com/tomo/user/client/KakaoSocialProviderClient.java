@@ -109,6 +109,22 @@ public class KakaoSocialProviderClient implements SocialProviderClient {
       throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
     }
 
-    return new Identity(id.asText());
+    JsonNode account = profile.path("kakao_account");
+    JsonNode needsAgreement = account.path("email_needs_agreement");
+    JsonNode valid = account.path("is_email_valid");
+    JsonNode verified = account.path("is_email_verified");
+    boolean clearEmail =
+        (needsAgreement.isBoolean() && needsAgreement.booleanValue())
+            || (valid.isBoolean() && !valid.booleanValue())
+            || (verified.isBoolean() && !verified.booleanValue());
+    String email =
+        !clearEmail
+                && valid.isBoolean()
+                && valid.booleanValue()
+                && verified.isBoolean()
+                && verified.booleanValue()
+            ? Identity.validEmail(account.path("email"))
+            : null;
+    return new Identity(id.asText(), email, clearEmail);
   }
 }

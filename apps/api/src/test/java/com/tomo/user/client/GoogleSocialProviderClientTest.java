@@ -18,6 +18,8 @@ import com.tomo.user.exception.UserErrorCode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.util.MultiValueMap;
@@ -34,7 +36,9 @@ class GoogleSocialProviderClientTest {
     when(http.postForm(eq("https://oauth2.googleapis.com/token"), any(MultiValueMap.class)))
         .thenReturn(mapper.readTree("{\"access_token\":\"google-access\"}"));
     when(http.getProfile("https://openidconnect.googleapis.com/v1/userinfo", "google-access"))
-        .thenReturn(mapper.readTree("{\"sub\":\"google-1\",\"email\":\"user@example.com\"}"));
+        .thenReturn(
+            mapper.readTree(
+                "{\"sub\":\"google-1\",\"email\":\"user@example.com\",\"email_verified\":true}"));
     GoogleSocialProviderClient client =
         new GoogleSocialProviderClient(http, "client-id", "", "https://example.com/oauth/google");
 
@@ -44,6 +48,8 @@ class GoogleSocialProviderClientTest {
 
     // then
     assertThat(identity.providerSubject()).isEqualTo("google-1");
+    assertThat(identity.email()).isEqualTo("user@example.com");
+    assertThat(identity.clearEmail()).isFalse();
     verify(http)
         .postForm(
             eq("https://oauth2.googleapis.com/token"),
@@ -52,6 +58,36 @@ class GoogleSocialProviderClientTest {
                     "A".repeat(43).equals(form.getFirst("code_verifier"))
                         && "https://example.com/oauth/google"
                             .equals(form.getFirst("redirect_uri"))));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "'{}', false",
+    "'{\"email\":\"user@example.com\"}', false",
+    "'{\"email\":\"user@example.com\",\"email_verified\":false}', true",
+    "'{\"email\":\"invalid\",\"email_verified\":true}', false"
+  })
+  @DisplayName("Google 이메일 미제공 또는 검증 실패는 로그인 식별값에 영향을 주지 않는다")
+  void handlesUnavailableEmail(String json, boolean clearEmail) throws Exception {
+    // given
+    when(http.postForm(eq("https://oauth2.googleapis.com/token"), any(MultiValueMap.class)))
+        .thenReturn(mapper.readTree("{\"access_token\":\"google-access\"}"));
+    com.fasterxml.jackson.databind.node.ObjectNode profile =
+        (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(json);
+    profile.put("sub", "google-1");
+    when(http.getProfile("https://openidconnect.googleapis.com/v1/userinfo", "google-access"))
+        .thenReturn(profile);
+    GoogleSocialProviderClient client =
+        new GoogleSocialProviderClient(http, "client-id", "", "https://example.com/oauth/google");
+
+    // when
+    SocialProviderClient.Identity identity =
+        client.authenticateAuthorizationCode("code", "A".repeat(43));
+
+    // then
+    assertThat(identity.providerSubject()).isEqualTo("google-1");
+    assertThat(identity.email()).isNull();
+    assertThat(identity.clearEmail()).isEqualTo(clearEmail);
   }
 
   @Test

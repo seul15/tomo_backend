@@ -116,11 +116,11 @@ public class UserCommandService {
               nextPublicId,
               LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC))
           != 1) {
-        throw new BusinessException(CommonErrorCode.RESOURCE_CONFLICT);
+        throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
       }
     } catch (DataIntegrityViolationException exception) {
       if (MySqlDuplicateKeyDetector.isDuplicateKey(exception)) {
-        throw new BusinessException(CommonErrorCode.RESOURCE_CONFLICT);
+        throw new BusinessException(UserErrorCode.DUPLICATE_NICKNAME);
       }
       throw exception;
     }
@@ -206,7 +206,7 @@ public class UserCommandService {
     String nickname = resolveNickname(user, requested);
     if (!Objects.equals(nickname, user.getNickname())
         && !nicknameService.isAvailable(nickname, userId)) {
-      throw new BusinessException(CommonErrorCode.RESOURCE_CONFLICT);
+      throw new BusinessException(UserErrorCode.DUPLICATE_NICKNAME);
     }
     return nickname;
   }

@@ -528,7 +528,9 @@ public interface AuthApiDocs {
 
                   ### 처리 기준
                   - 백엔드는 인가 코드와 codeVerifier를 Google 토큰 API에 전달해 발급받은 Google Access Token으로 사용자 정보를 조회하고 `sub`를 소셜 계정 고유 ID로 사용합니다.
-                  - `provider=GOOGLE`과 고유 ID의 조합으로 기존 계정을 조회하며 소셜 이메일은 계정 식별 또는 저장에 사용하지 않습니다.
+                  - `provider=GOOGLE`과 고유 ID의 조합으로 기존 계정을 조회하며 이메일은 계정 식별에 사용하지 않습니다.
+                  - 프론트의 Google 인가 요청에는 `openid email` scope를 포함합니다.
+                  - 검증된 이메일은 소셜 계정 생성 또는 재로그인 시 표시용으로 저장하며 미제공 시에도 로그인할 수 있습니다.
                   - 신규 회원은 `PENDING` 계정과 소셜 연결을 생성하고, `PENDING` 회원은 기존 계정을 사용해 회원가입용 Signup Token을 발급합니다.
                   - `ACTIVE` 회원은 새로운 로그인 세션을 만들고 Access Token과 Refresh Token을 발급합니다.
                   - `BAN` 회원은 `403 SOCIAL_LOGIN_FORBIDDEN`을 반환하며, `DELETE` 회원은 기존 계정을 복구하지 않고 새로운 `PENDING` 계정을 생성합니다.
@@ -759,7 +761,9 @@ public interface AuthApiDocs {
 
                   ### 처리 기준
                   - 백엔드는 인가 코드를 Kakao 토큰 API에 전달해 발급받은 Kakao Access Token으로 사용자 정보를 조회하고 `id`를 문자열로 변환해 소셜 계정 고유 ID로 사용합니다.
-                  - `provider=KAKAO`와 고유 ID의 조합으로 기존 계정을 조회하며 소셜 이메일은 계정 식별 또는 저장에 사용하지 않습니다.
+                  - `provider=KAKAO`와 고유 ID의 조합으로 기존 계정을 조회하며 이메일은 계정 식별에 사용하지 않습니다.
+                  - 카카오 계정 이메일은 선택 제공 항목입니다.
+                  - 이메일이 없거나 동의하지 않아도 로그인할 수 있으며, 유효하고 검증된 이메일만 소셜 계정 생성 또는 재로그인 시 표시용으로 저장합니다.
                   - 신규 회원은 `PENDING` 계정과 소셜 연결을 생성하고, `PENDING` 회원은 기존 계정을 사용해 회원가입용 Signup Token을 발급합니다.
                   - `ACTIVE` 회원은 새로운 로그인 세션을 만들고 Access Token과 Refresh Token을 발급합니다.
                   - `BAN` 회원은 `403 SOCIAL_LOGIN_FORBIDDEN`을 반환하며, `DELETE` 회원은 기존 계정을 복구하지 않고 새로운 `PENDING` 계정을 생성합니다.

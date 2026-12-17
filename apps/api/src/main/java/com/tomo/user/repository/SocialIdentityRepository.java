@@ -46,6 +46,17 @@ public interface SocialIdentityRepository extends JpaRepository<SocialIdentity, 
   Optional<SocialIdentity> findByUserId(String userId);
 
   /**
+   * 현재 소셜 연결의 표시용 이메일을 갱신한다.
+   *
+   * @param userId 사용자 ID
+   * @param email 검증된 이메일 또는 null
+   * @return 갱신된 행 수
+   */
+  @Modifying(flushAutomatically = true)
+  @Query("update SocialIdentity s set s.email = :email where s.userId = :userId")
+  int updateEmail(@Param("userId") String userId, @Param("email") String email);
+
+  /**
    * 탈퇴 회원의 데이터를 물리 삭제한다.
    *
    * @param userId 탈퇴 사용자 ID
