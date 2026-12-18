@@ -21,6 +21,9 @@ import java.time.ZoneOffset;
       @UniqueConstraint(columnNames = "users_id")
     })
 public class SocialIdentity {
+  /** 소셜 이메일의 최대 저장 길이. */
+  public static final int MAX_EMAIL_LENGTH = 320;
+
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)
   @Column(name = "social_identities_id")
@@ -36,7 +39,7 @@ public class SocialIdentity {
   @Column(name = "provider_subject", nullable = false, length = 255)
   private String providerSubject;
 
-  @Column(name = "email", length = 320)
+  @Column(name = "email", length = MAX_EMAIL_LENGTH)
   private String email;
 
   @Column(name = "linked_at", nullable = false, updatable = false)

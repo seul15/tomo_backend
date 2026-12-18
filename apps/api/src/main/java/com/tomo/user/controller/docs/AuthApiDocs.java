@@ -531,6 +531,8 @@ public interface AuthApiDocs {
                   - `provider=GOOGLE`과 고유 ID의 조합으로 기존 계정을 조회하며 이메일은 계정 식별에 사용하지 않습니다.
                   - 프론트의 Google 인가 요청에는 `openid email` scope를 포함합니다.
                   - 검증된 이메일은 소셜 계정 생성 또는 재로그인 시 표시용으로 저장하며 미제공 시에도 로그인할 수 있습니다.
+                  - 이메일 정보가 단순 누락된 경우 기존 저장 값을 유지합니다.
+                  - 이메일 사용 불가가 명시되거나 제공된 검증 이메일이 저장 조건을 충족하지 못하면 기존 이메일을 초기화합니다.
                   - 신규 회원은 `PENDING` 계정과 소셜 연결을 생성하고, `PENDING` 회원은 기존 계정을 사용해 회원가입용 Signup Token을 발급합니다.
                   - `ACTIVE` 회원은 새로운 로그인 세션을 만들고 Access Token과 Refresh Token을 발급합니다.
                   - `BAN` 회원은 `403 SOCIAL_LOGIN_FORBIDDEN`을 반환하며, `DELETE` 회원은 기존 계정을 복구하지 않고 새로운 `PENDING` 계정을 생성합니다.
@@ -764,6 +766,8 @@ public interface AuthApiDocs {
                   - `provider=KAKAO`와 고유 ID의 조합으로 기존 계정을 조회하며 이메일은 계정 식별에 사용하지 않습니다.
                   - 카카오 계정 이메일은 선택 제공 항목입니다.
                   - 이메일이 없거나 동의하지 않아도 로그인할 수 있으며, 유효하고 검증된 이메일만 소셜 계정 생성 또는 재로그인 시 표시용으로 저장합니다.
+                  - 이메일 정보가 단순 누락된 경우 기존 저장 값을 유지합니다.
+                  - 이메일 사용 불가가 명시되거나 제공된 검증 이메일이 저장 조건을 충족하지 못하면 기존 이메일을 초기화합니다.
                   - 신규 회원은 `PENDING` 계정과 소셜 연결을 생성하고, `PENDING` 회원은 기존 계정을 사용해 회원가입용 Signup Token을 발급합니다.
                   - `ACTIVE` 회원은 새로운 로그인 세션을 만들고 Access Token과 Refresh Token을 발급합니다.
                   - `BAN` 회원은 `403 SOCIAL_LOGIN_FORBIDDEN`을 반환하며, `DELETE` 회원은 기존 계정을 복구하지 않고 새로운 `PENDING` 계정을 생성합니다.

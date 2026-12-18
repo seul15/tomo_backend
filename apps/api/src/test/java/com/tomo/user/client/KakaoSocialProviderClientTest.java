@@ -70,7 +70,12 @@ class KakaoSocialProviderClientTest {
     "'{\"email\":\"user@example.com\",\"is_email_valid\":true,\"is_email_verified\":false}', ,"
         + " true",
     "'{\"email\":\"user@example.com\"}', , false",
-    "'{\"email\":123,\"is_email_valid\":true,\"is_email_verified\":true}', , false"
+    "'{\"is_email_valid\":true,\"is_email_verified\":true}', , false",
+    "'{\"email\":123,\"is_email_valid\":true,\"is_email_verified\":true}', , true",
+    "'{\"email\":\"invalid\",\"is_email_valid\":true,\"is_email_verified\":true}', , true",
+    "'{\"email\":null,\"is_email_valid\":true,\"is_email_verified\":true}', , true",
+    "'{\"email\":\"user@example.com\",\"email_needs_agreement\":true,"
+        + "\"is_email_valid\":true,\"is_email_verified\":true}', , true"
   })
   @DisplayName("Kakao 이메일 제공·동의·유효성·검증 상태를 구분한다")
   void handlesEmailClaims(String account, String expectedEmail, boolean clearEmail)

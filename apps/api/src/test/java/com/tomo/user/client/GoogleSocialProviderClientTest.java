@@ -64,8 +64,11 @@ class GoogleSocialProviderClientTest {
   @CsvSource({
     "'{}', false",
     "'{\"email\":\"user@example.com\"}', false",
+    "'{\"email_verified\":true}', false",
     "'{\"email\":\"user@example.com\",\"email_verified\":false}', true",
-    "'{\"email\":\"invalid\",\"email_verified\":true}', false"
+    "'{\"email\":\"invalid\",\"email_verified\":true}', true",
+    "'{\"email\":123,\"email_verified\":true}', true",
+    "'{\"email\":null,\"email_verified\":true}', true"
   })
   @DisplayName("Google 이메일 미제공 또는 검증 실패는 로그인 식별값에 영향을 주지 않는다")
   void handlesUnavailableEmail(String json, boolean clearEmail) throws Exception {
@@ -88,6 +91,15 @@ class GoogleSocialProviderClientTest {
     assertThat(identity.providerSubject()).isEqualTo("google-1");
     assertThat(identity.email()).isNull();
     assertThat(identity.clearEmail()).isEqualTo(clearEmail);
+  }
+
+  @Test
+  @DisplayName("이메일 저장과 삭제 상태를 동시에 지정할 수 없다")
+  void rejectsConflictingEmailState() {
+    // when & then
+    assertThatThrownBy(
+            () -> new SocialProviderClient.Identity("google-1", "user@example.com", true))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test

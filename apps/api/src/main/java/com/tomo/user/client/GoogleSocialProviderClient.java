@@ -113,10 +113,10 @@ public class GoogleSocialProviderClient implements SocialProviderClient {
     }
 
     JsonNode verified = profile.path("email_verified");
-    String email =
-        verified.isBoolean() && verified.booleanValue()
-            ? Identity.validEmail(profile.path("email"))
-            : null;
-    return new Identity(sub.asText(), email, verified.isBoolean() && !verified.booleanValue());
+    return Identity.fromEmailClaim(
+        sub.asText(),
+        profile.path("email"),
+        verified.isBoolean() && verified.booleanValue(),
+        verified.isBoolean() && !verified.booleanValue());
   }
 }

@@ -400,7 +400,7 @@ public interface UserApiDocs {
           ### 응답 및 프론트 연동
           - `data`에는 `nickname`, `profileImageUrl`, `email`, `provider`(`GOOGLE` 또는 `KAKAO`), `notificationEnabled`, `pushEnabled`, `pushRegistrationVersion`이 포함되며 사용자 ID와 로그인 토큰은 포함되지 않습니다.
           - `profileImageUrl`은 신규 가입 완료 시 이미지 파일을 등록하지 않았다면 서비스 기본 이미지 URL이 저장되나 기존 데이터에 값이 없는 경우 `null`일 수 있습니다.
-          - `email`은 제공자가 검증한 이메일이 저장되며 이메일 미제공 또는 동의하지 않은 경우 `null`일 수 있으므로 프론트에서는 `profileImageUrl`과 `email`의 `null` 상태를 처리해야 합니다.
+          - `email`은 제공자가 검증한 이메일이 저장되며 저장된 이메일이 없거나 초기화된 경우 `null`일 수 있으므로 프론트에서는 `profileImageUrl`과 `email`의 `null` 상태를 처리해야 합니다.
           - `notificationEnabled`는 현재 To-do 알림 수신 설정으로 시스템 알림에는 적용하지 않으며 `pushEnabled`는 계정의 브라우저 푸시 수신 설정(기본 `false`)입니다.
           - `pushRegistrationVersion`은 현재 로그인 세션의 등록 변경 버전으로 변경 이력이 없으면 `null`이며 프론트에서 임의로 생성하지 않습니다.
 

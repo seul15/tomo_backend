@@ -117,14 +117,11 @@ public class KakaoSocialProviderClient implements SocialProviderClient {
         (needsAgreement.isBoolean() && needsAgreement.booleanValue())
             || (valid.isBoolean() && !valid.booleanValue())
             || (verified.isBoolean() && !verified.booleanValue());
-    String email =
-        !clearEmail
-                && valid.isBoolean()
-                && valid.booleanValue()
-                && verified.isBoolean()
-                && verified.booleanValue()
-            ? Identity.validEmail(account.path("email"))
-            : null;
-    return new Identity(id.asText(), email, clearEmail);
+    boolean verifiedEmail =
+        valid.isBoolean()
+            && valid.booleanValue()
+            && verified.isBoolean()
+            && verified.booleanValue();
+    return Identity.fromEmailClaim(id.asText(), account.path("email"), verifiedEmail, clearEmail);
   }
 }
