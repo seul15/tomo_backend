@@ -8,9 +8,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.google.api.client.json.GenericJson;
+import com.google.api.client.json.gson.GsonFactory;
 import com.google.firebase.messaging.BatchResponse;
 import com.google.firebase.messaging.FirebaseMessaging;
 import com.google.firebase.messaging.FirebaseMessagingException;
+import com.google.firebase.messaging.Message;
 import com.google.firebase.messaging.MessagingErrorCode;
 import com.google.firebase.messaging.SendResponse;
 import com.tomo.integration.messaging.FcmClient.Outcome;
@@ -21,6 +24,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 
 class FcmClientTest {
   private static final Target FIRST =
@@ -72,6 +76,43 @@ class FcmClientTest {
       // then
       assertThat(messageFailure).containsExactly(Outcome.FAILED);
       assertThat(batchFailure).containsExactly(Outcome.FAILED);
+    }
+  }
+
+  @Test
+  @DisplayName("BE-29-5: FCM SDK 메시지는 data-only 데이터와 Web Push TTL만 전달한다")
+  void buildsDataOnlySdkMessage() throws Exception {
+    // given
+    Map<String, String> data =
+        Map.of(
+            "notificationId", "50",
+            "type", "TODO",
+            "todoId", "15",
+            "sessionId", "10",
+            "revision", "2026-12-05T10:00:00Z",
+            "validUntil", "2026-12-05T10:05:00Z");
+    Target target = new Target(FIRST.fid(), data);
+    FirebaseMessaging messaging = mock(FirebaseMessaging.class);
+    BatchResponse batch = mock(BatchResponse.class);
+    SendResponse accepted = mock(SendResponse.class);
+    when(accepted.isSuccessful()).thenReturn(true);
+    when(batch.getResponses()).thenReturn(List.of(accepted));
+    when(messaging.sendEach(anyList())).thenReturn(batch);
+    try (FcmClient client = new FcmClient(messaging, () -> {})) {
+      // when
+      assertThat(client.sendEach(List.of(target), 240)).containsExactly(Outcome.ACCEPTED);
+
+      // then
+      ArgumentCaptor<List<Message>> captor = ArgumentCaptor.captor();
+      verify(messaging).sendEach(captor.capture());
+      assertThat(captor.getValue()).hasSize(1);
+      GsonFactory factory = GsonFactory.getDefaultInstance();
+      GenericJson payload =
+          factory.fromString(factory.toString(captor.getValue().getFirst()), GenericJson.class);
+      assertThat(payload.get("data")).isEqualTo(data);
+      assertThat(payload.get("fid")).isEqualTo(target.fid());
+      assertThat(payload.get("notification")).isNull();
+      assertThat(payload.get("webpush")).isEqualTo(Map.of("headers", Map.of("TTL", "240")));
     }
   }
 
