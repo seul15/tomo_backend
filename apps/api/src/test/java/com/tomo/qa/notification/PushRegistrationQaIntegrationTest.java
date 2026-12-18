@@ -76,9 +76,13 @@ class PushRegistrationQaIntegrationTest extends NotificationQaSupport {
     String secondVersion = registrationVersion(second, testFid('b'), null);
     assertRegistration(account, null, null);
 
-    // when, then
-    assertThat(registrationVersion(account, null, null)).isNull();
-    assertThat(registrationVersion(account, null, null)).isNull();
+    // when
+    String firstRelease = registrationVersion(account, null, null);
+    String secondRelease = registrationVersion(account, null, null);
+
+    // then
+    assertThat(firstRelease).isNull();
+    assertThat(secondRelease).isNull();
     assertRegistration(account, null, null);
     assertRegistration(second, testFid('b'), secondVersion);
   }
@@ -124,8 +128,12 @@ class PushRegistrationQaIntegrationTest extends NotificationQaSupport {
     TestAccount account = createAccount();
     String version = registrationVersion(account, testFid('a'), null);
 
-    // when, then
-    error(jsonPatch(account, REGISTRATION, body), 400, "INVALID_REQUEST");
+    // when
+    org.springframework.test.web.servlet.ResultActions result =
+        jsonPatch(account, REGISTRATION, body);
+
+    // then
+    error(result, 400, "INVALID_REQUEST");
     assertRegistration(account, testFid('a'), version);
   }
 
@@ -158,11 +166,12 @@ class PushRegistrationQaIntegrationTest extends NotificationQaSupport {
     assertRegistration(account, testFid('a'), ownVersion);
     String body = "{\"fid\":null,\"expectedVersion\":null}";
 
-    // when, then
-    error(
-        mockMvc.perform(patch(REGISTRATION).contentType(MediaType.APPLICATION_JSON).content(body)),
-        401,
-        "INVALID_ACCESS_TOKEN");
+    // when
+    org.springframework.test.web.servlet.ResultActions unauthenticated =
+        mockMvc.perform(patch(REGISTRATION).contentType(MediaType.APPLICATION_JSON).content(body));
+
+    // then
+    error(unauthenticated, 401, "INVALID_ACCESS_TOKEN");
     error(
         mockMvc.perform(
             patch(REGISTRATION)
@@ -204,15 +213,16 @@ class PushRegistrationQaIntegrationTest extends NotificationQaSupport {
     TestAccount account = createAccount();
     String version = registrationVersion(account, testFid('a'), null);
 
-    // when, then
-    error(
+    // when
+    org.springframework.test.web.servlet.ResultActions result =
         request(
             account,
             patch(REGISTRATION)
                 .contentType(MediaType.TEXT_PLAIN)
-                .content("{\"fid\":null,\"expectedVersion\":null}")),
-        415,
-        "INVALID_REQUEST");
+                .content("{\"fid\":null,\"expectedVersion\":null}"));
+
+    // then
+    error(result, 415, "INVALID_REQUEST");
     assertRegistration(account, testFid('a'), version);
   }
 
@@ -263,8 +273,11 @@ class PushRegistrationQaIntegrationTest extends NotificationQaSupport {
     LocalDateTime registeredAt = session(account).getPushRegistrationUpdatedAt();
     clock.set(clock.instant().plusSeconds(2));
 
-    // when, then
-    assertThat(registrationVersion(account, testFid('a'), null)).isEqualTo(registered);
+    // when
+    String replayed = registrationVersion(account, testFid('a'), null);
+
+    // then
+    assertThat(replayed).isEqualTo(registered);
     assertThat(session(account).getPushRegistrationUpdatedAt()).isEqualTo(registeredAt);
     String released = registrationVersion(account, null, registered);
     LocalDateTime releasedAt = session(account).getPushRegistrationUpdatedAt();
@@ -281,9 +294,15 @@ class PushRegistrationQaIntegrationTest extends NotificationQaSupport {
     String initial = registrationVersion(account, testFid('a'), null);
     String current = registrationVersion(account, testFid('b'), initial);
 
-    // when, then
-    error(register(account, null, initial), 409, "CONCURRENT_REQUEST_CONFLICT");
-    error(register(account, testFid('a'), initial), 409, "CONCURRENT_REQUEST_CONFLICT");
+    // when
+    org.springframework.test.web.servlet.ResultActions staleRelease =
+        register(account, null, initial);
+    org.springframework.test.web.servlet.ResultActions staleReplace =
+        register(account, testFid('a'), initial);
+
+    // then
+    error(staleRelease, 409, "CONCURRENT_REQUEST_CONFLICT");
+    error(staleReplace, 409, "CONCURRENT_REQUEST_CONFLICT");
     assertRegistration(account, testFid('b'), current);
     String refreshed = profile(account).path("pushRegistrationVersion").asText();
     String next = registrationVersion(account, null, refreshed);
@@ -369,8 +388,12 @@ class PushRegistrationQaIntegrationTest extends NotificationQaSupport {
     TestAccount other = createAccount();
     String existing = registrationVersion(account, testFid('a'), null);
 
-    // when, then
-    error(register(other, testFid('a'), null), 409, "RESOURCE_CONFLICT");
+    // when
+    org.springframework.test.web.servlet.ResultActions conflict =
+        register(other, testFid('a'), null);
+
+    // then
+    error(conflict, 409, "RESOURCE_CONFLICT");
     assertRegistration(account, testFid('a'), existing);
     assertRegistration(other, null, null);
     String independent = registrationVersion(other, testFid('b'), null);

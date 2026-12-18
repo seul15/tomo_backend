@@ -78,14 +78,15 @@ class NotificationSettingsQaIntegrationTest extends NotificationQaSupport {
     TestAccount account = createAccount();
     Map<String, Object> before = settingsRow(account);
 
-    // when, then
-    error(
+    // when
+    org.springframework.test.web.servlet.ResultActions unauthenticated =
         mockMvc.perform(
             patch(SETTINGS)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"notificationEnabled\":false}")),
-        401,
-        "INVALID_ACCESS_TOKEN");
+                .content("{\"notificationEnabled\":false}"));
+
+    // then
+    error(unauthenticated, 401, "INVALID_ACCESS_TOKEN");
     error(
         jsonPatch(account, SETTINGS, "{\"notificationEnabled\":\"false\"}"),
         400,
@@ -173,8 +174,11 @@ class NotificationSettingsQaIntegrationTest extends NotificationQaSupport {
     TestAccount account = createAccount();
     Map<String, Object> before = settingsRow(account);
 
-    // when, then
-    error(jsonPatch(account, SETTINGS, body), 400, "INVALID_REQUEST");
+    // when
+    org.springframework.test.web.servlet.ResultActions result = jsonPatch(account, SETTINGS, body);
+
+    // then
+    error(result, 400, "INVALID_REQUEST");
     assertThat(settingsRow(account)).isEqualTo(before);
   }
 
@@ -185,15 +189,16 @@ class NotificationSettingsQaIntegrationTest extends NotificationQaSupport {
     TestAccount account = createAccount();
     Map<String, Object> before = settingsRow(account);
 
-    // when, then
-    error(
+    // when
+    org.springframework.test.web.servlet.ResultActions result =
         request(
             account,
             patch(SETTINGS)
                 .contentType(MediaType.TEXT_PLAIN)
-                .content("{\"notificationEnabled\":false}")),
-        415,
-        "INVALID_REQUEST");
+                .content("{\"notificationEnabled\":false}"));
+
+    // then
+    error(result, 415, "INVALID_REQUEST");
     assertThat(settingsRow(account)).isEqualTo(before);
   }
 

@@ -97,23 +97,39 @@ class NotificationQaIntegrationTest extends NotificationQaSupport {
     assertThat(systemList.path("notification").get(0).path("todoId").isNull()).isTrue();
     assertThat(systemList.path("notification").get(0).path("notificationId").asLong())
         .isEqualTo(systemId);
+  }
+
+  @Test
+  @DisplayName("BE-EDGE-14: 개별 읽음 처리 후 유형별 읽음 필터에 변경 상태를 반영한다")
+  void beEdge14ReflectsIndividualReadInTypeFilters() throws Exception {
+    // given
+    TestAccount account = createAccount();
+    long systemId = seedSystem(account, now(), now().plusDays(10));
+    LocalDateTime scheduledFor = now().plusMinutes(1);
+    createTodo(account, scheduledFor);
+    clock.set(scheduledFor.toInstant(ZoneOffset.UTC));
+    scheduler().processReminders();
+    long todoNotificationId =
+        ids(list(account, get(NOTIFICATIONS).param("type", "TODO"))).getFirst();
+
+    // when
     markRead(account, systemId);
-    assertThat(
-            list(account, get(NOTIFICATIONS).param("type", "SYSTEM").param("read", "true"))
-                .path("totalElements")
-                .asLong())
-        .isEqualTo(1);
-    assertThat(
-            list(account, get(NOTIFICATIONS).param("read", "false")).path("totalElements").asLong())
-        .isEqualTo(1);
-    markRead(account, stored.getId());
-    assertThat(ids(list(account, get(NOTIFICATIONS).param("type", "TODO").param("read", "true"))))
-        .containsExactly(stored.getId());
-    assertThat(
-            list(account, get(NOTIFICATIONS).param("type", "TODO").param("read", "false"))
-                .path("totalElements")
-                .asLong())
-        .isZero();
+    JsonNode readSystem =
+        list(account, get(NOTIFICATIONS).param("type", "SYSTEM").param("read", "true"));
+    JsonNode unread = list(account, get(NOTIFICATIONS).param("read", "false"));
+    markRead(account, todoNotificationId);
+    JsonNode readTodo =
+        list(account, get(NOTIFICATIONS).param("type", "TODO").param("read", "true"));
+    JsonNode unreadTodo =
+        list(account, get(NOTIFICATIONS).param("type", "TODO").param("read", "false"));
+
+    // then
+    assertThat(readSystem.path("totalElements").asLong()).isEqualTo(1);
+    assertThat(ids(readSystem)).containsExactly(systemId);
+    assertThat(unread.path("totalElements").asLong()).isEqualTo(1);
+    assertThat(ids(unread)).containsExactly(todoNotificationId);
+    assertThat(ids(readTodo)).containsExactly(todoNotificationId);
+    assertThat(unreadTodo.path("totalElements").asLong()).isZero();
   }
 
   @ParameterizedTest
@@ -218,8 +234,12 @@ class NotificationQaIntegrationTest extends NotificationQaSupport {
     // given
     TestAccount account = createAccount();
 
-    // when, then
-    error(request(account, get(NOTIFICATIONS + "?" + query)), 400, "INVALID_REQUEST");
+    // when
+    org.springframework.test.web.servlet.ResultActions result =
+        request(account, get(NOTIFICATIONS + "?" + query));
+
+    // then
+    error(result, 400, "INVALID_REQUEST");
   }
 
   @ParameterizedTest
@@ -471,11 +491,12 @@ class NotificationQaIntegrationTest extends NotificationQaSupport {
     long foreignId = seedSystem(other, now(), now().plusDays(1));
     long expired = seedSystem(account, now().minusDays(2), now().minusDays(1));
 
-    // when, then
-    error(
-        request(account, patch(NOTIFICATIONS + "/" + foreignId + "/read")),
-        403,
-        "NOTIFICATION_READ_FORBIDDEN");
+    // when
+    org.springframework.test.web.servlet.ResultActions foreignResult =
+        request(account, patch(NOTIFICATIONS + "/" + foreignId + "/read"));
+
+    // then
+    error(foreignResult, 403, "NOTIFICATION_READ_FORBIDDEN");
     error(
         request(account, patch(NOTIFICATIONS + "/" + expired + "/read")),
         404,
@@ -547,9 +568,12 @@ class NotificationQaIntegrationTest extends NotificationQaSupport {
     TestAccount other = createAccount();
     long foreignId = seedSystem(other, now(), now().plusDays(1));
 
-    // when, then
+    // when
     markAllRead(account);
-    assertThat(notificationCount(account)).isZero();
+    int emptyCount = notificationCount(account);
+
+    // then
+    assertThat(emptyCount).isZero();
     long id = seedSystem(account, now(), now().plusDays(1));
     markAllRead(account);
     LocalDateTime first = notification(id).getReadAt();
