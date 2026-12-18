@@ -555,8 +555,10 @@ class PushRegistrationQaIntegrationTest extends NotificationQaSupport {
     // given
     TestAccount account = createAccount();
     String version = registrationVersion(account, testFid('a'), null);
-    updateSettings(account, "{\"pushEnabled\":true}");
-    updateSettings(account, "{\"pushEnabled\":false}");
+    TestAccount second = createSession(account.userId());
+    String secondVersion = registrationVersion(second, testFid('b'), null);
+    assertThat(profile(account).path("pushEnabled").asBoolean()).isFalse();
+    assertThat(profile(second).path("pushEnabled").asBoolean()).isFalse();
     LocalDateTime original = now().plusSeconds(10);
     createTodo(account, original);
 
@@ -572,14 +574,20 @@ class PushRegistrationQaIntegrationTest extends NotificationQaSupport {
     updateSettings(account, "{\"pushEnabled\":true}");
     scheduler().processReminders();
     verify(fcmClient, never()).sendEach(anyList(), anyLong());
+    assertNextPushTargets(account, account, second);
+    assertThat(notificationCount(account)).isEqualTo(2);
+    assertThat(profile(second).path("pushEnabled").asBoolean()).isTrue();
+    updateSettings(second, "{\"pushEnabled\":false}");
     clearInvocations(fcmClient);
     LocalDateTime future = now().plusSeconds(10);
     createTodo(account, future);
     clock.set(future.toInstant(ZoneOffset.UTC));
     scheduler().processReminders();
-    verify(fcmClient).sendEach(anyList(), anyLong());
-    assertThat(notificationCount(account)).isEqualTo(2);
+    verify(fcmClient, never()).sendEach(anyList(), anyLong());
+    assertThat(notificationCount(account)).isEqualTo(3);
+    assertThat(profile(account).path("pushEnabled").asBoolean()).isFalse();
     assertRegistration(account, testFid('a'), version);
+    assertRegistration(second, testFid('b'), secondVersion);
   }
 
   private void assertNextPushTargets(TestAccount owner, TestAccount... targets) {

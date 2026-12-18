@@ -176,6 +176,17 @@ class NotificationQaIntegrationTest extends NotificationQaSupport {
             get(NOTIFICATIONS).param("type", "SYSTEM").param("read", "false").param("size", "2"));
     assertThat(filtered.path("totalElements").asLong()).isEqualTo(22);
     assertThat(ids(filtered)).containsExactlyElementsOf(expected.subList(1, 3));
+    JsonNode nextFiltered =
+        list(
+            account,
+            get(NOTIFICATIONS)
+                .param("type", "SYSTEM")
+                .param("read", "false")
+                .param("page", "1")
+                .param("size", "2"));
+    assertThat(nextFiltered.path("page").asInt()).isEqualTo(1);
+    assertThat(nextFiltered.path("totalElements").asLong()).isEqualTo(22);
+    assertThat(ids(nextFiltered)).containsExactlyElementsOf(expected.subList(3, 5));
   }
 
   @ParameterizedTest
@@ -365,6 +376,7 @@ class NotificationQaIntegrationTest extends NotificationQaSupport {
     assertThat(
             list(account, get(NOTIFICATIONS).param("read", "false")).path("totalElements").asLong())
         .isEqualTo(1);
+    verify(fcmClient).sendEach(anyList(), anyLong());
     if (outcome == Outcome.UNREGISTERED) {
       assertThat(session(account).getPushFid()).isNull();
     } else {
@@ -373,6 +385,34 @@ class NotificationQaIntegrationTest extends NotificationQaSupport {
     clearInvocations(fcmClient);
     scheduler().processReminders();
     verify(fcmClient, never()).sendEach(anyList(), anyLong());
+  }
+
+  @Test
+  @DisplayName("BE-29-5: 발송 응답 유실 시 DB 알림과 등록을 유지하고 재발송하지 않는다")
+  void be295KeepsNotificationWhenPushResponseIsLost() throws Exception {
+    // given
+    TestAccount account = createAccount();
+    updateSettings(account, "{\"pushEnabled\":true}");
+    String fid = testFid('a');
+    String version = registrationVersion(account, fid, null);
+    LocalDateTime scheduledFor = now().plusSeconds(10);
+    createTodo(account, scheduledFor);
+    when(fcmClient.sendEach(anyList(), anyLong()))
+        .thenThrow(new IllegalStateException("FCM response unavailable"));
+
+    // when
+    clock.set(scheduledFor.toInstant(ZoneOffset.UTC));
+    scheduler().processReminders();
+    scheduler().processReminders();
+
+    // then
+    verify(fcmClient).sendEach(anyList(), eq(300L));
+    assertThat(notificationCount(account)).isEqualTo(1);
+    JsonNode unread = list(account, get(NOTIFICATIONS).param("read", "false"));
+    assertThat(unread.path("totalElements").asLong()).isEqualTo(1);
+    assertThat(notification(ids(unread).getFirst()).getReadAt()).isNull();
+    assertThat(session(account).getPushFid()).isEqualTo(fid);
+    assertThat(profile(account).path("pushRegistrationVersion").asText()).isEqualTo(version);
   }
 
   @Test
