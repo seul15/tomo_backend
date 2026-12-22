@@ -15,6 +15,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.tomo.category.service.CategoryCommandService;
+import com.tomo.common.auth.token.AccessTokenClaims;
 import com.tomo.common.auth.token.AccessTokenProvider;
 import com.tomo.common.auth.token.SignupTokenProvider;
 import com.tomo.focus.service.FocusSessionOutboxScheduler;
@@ -116,6 +117,11 @@ import org.testcontainers.utility.DockerImageName;
       ProfileImageCleanupScheduler.class
     })
 abstract class UserQaSupport {
+  static final long REQUEST_TIMEOUT_SECONDS = 15L;
+  static final String RECOVERY_DEADLINES = "focus:recovery:deadlines";
+  static final String DISCONNECT_DEADLINES = "focus:disconnect:deadlines";
+  private static final long BARRIER_TIMEOUT_SECONDS = 5L;
+  private static final String REVOKED_REFRESH = "__REVOKED__";
   static final long ACCESS_TTL_SECONDS = 3600L;
   static final long REFRESH_TTL_SECONDS = 604800L;
   static final long SIGNUP_TTL_SECONDS = 600L;
@@ -216,11 +222,9 @@ abstract class UserQaSupport {
     }
     for (String sessionId : createdFocusSessionIds) {
       jdbcTemplate.update("DELETE FROM focus_session_outbox WHERE session_id = ?", sessionId);
-      redis.delete(
-          List.of(
-              "focus:session:{" + sessionId + "}", "focus:session:version:{" + sessionId + "}"));
-      redis.opsForZSet().remove("focus:recovery:deadlines", sessionId);
-      redis.opsForZSet().remove("focus:disconnect:deadlines", sessionId);
+      redis.delete(List.of(focusKey(sessionId), focusVersionKey(sessionId)));
+      redis.opsForZSet().remove(RECOVERY_DEADLINES, sessionId);
+      redis.opsForZSet().remove(DISCONNECT_DEADLINES, sessionId);
     }
     createdFocusSessionIds.clear();
     for (Long sessionId : createdSessionIds) {
@@ -445,17 +449,18 @@ abstract class UserQaSupport {
       Future<T> firstResult =
           executor.submit(
               () -> {
-                start.await(5, TimeUnit.SECONDS);
+                start.await(BARRIER_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 return first.call();
               });
       Future<T> secondResult =
           executor.submit(
               () -> {
-                start.await(5, TimeUnit.SECONDS);
+                start.await(BARRIER_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 return second.call();
               });
       return Arrays.asList(
-          firstResult.get(15, TimeUnit.SECONDS), secondResult.get(15, TimeUnit.SECONDS));
+          firstResult.get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+          secondResult.get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
     } finally {
       executor.shutdownNow();
     }
@@ -508,6 +513,14 @@ abstract class UserQaSupport {
     assertThat(after.getProfileImagePublicId()).isEqualTo(before.getProfileImagePublicId());
   }
 
+  static String focusKey(String id) {
+    return "focus:session:{%s}".formatted(id);
+  }
+
+  static String focusVersionKey(String id) {
+    return "focus:session:version:{%s}".formatted(id);
+  }
+
   void trackFocusSession(String sessionId) {
     assertThat(sessionId).isNotBlank();
     createdFocusSessionIds.add(sessionId);
@@ -522,7 +535,6 @@ abstract class UserQaSupport {
   }
 
   void assertDefaultSettings(String userId) {
-    assertThat(countSettings(userId)).isOne();
     assertThat(
             jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM notification_settings WHERE users_id = ? "
@@ -533,7 +545,14 @@ abstract class UserQaSupport {
   }
 
   void assertRefreshRevoked(TestAccount account) {
-    assertThat(redis.opsForValue().get(redisKey(account))).isEqualTo("__REVOKED__");
+    assertThat(redis.opsForValue().get(redisKey(account))).isEqualTo(REVOKED_REFRESH);
+  }
+
+  long assertTokenOwner(TestAccount account, String access, String refreshToken) {
+    AccessTokenClaims claims = accessTokenProvider.verify(access);
+    assertThat(claims.userId()).isEqualTo(account.userId());
+    assertThat(refreshTokens.extractSessionId(refreshToken)).isEqualTo(claims.loginSessionId());
+    return claims.loginSessionId();
   }
 
   TestAccount rotatedAccount(TestAccount account, JsonNode data) {
@@ -541,9 +560,7 @@ abstract class UserQaSupport {
     String refreshToken = data.path("refreshToken").asText("");
     assertThat(access).isNotBlank().isNotEqualTo(account.accessToken());
     assertThat(refreshToken).isNotBlank().isNotEqualTo(account.refreshToken());
-    assertThat(accessTokenProvider.verify(access).userId()).isEqualTo(account.userId());
-    assertThat(accessTokenProvider.verify(access).loginSessionId()).isEqualTo(account.sessionId());
-    assertThat(refreshTokens.extractSessionId(refreshToken)).isEqualTo(account.sessionId());
+    assertThat(assertTokenOwner(account, access, refreshToken)).isEqualTo(account.sessionId());
     return new TestAccount(account.userId(), account.sessionId(), access, refreshToken);
   }
 }

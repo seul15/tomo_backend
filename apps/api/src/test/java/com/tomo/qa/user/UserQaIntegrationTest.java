@@ -541,12 +541,12 @@ class UserQaIntegrationTest extends UserQaSupport {
           + "/YOI4bNFWNKzBQAAAAAAAAAAAAAAAAAAALxqBQAAAAAAAAAAAAAAAAAAAPDvAIIvAGRoaCVK"
           + "AAAAAElFTkSuQmCC";
 
-  private MockMultipartFile image(String format, String encoded) {
+  private static MockMultipartFile image(String format, String encoded) {
     return new MockMultipartFile(
         "file", "qa." + format, "image/" + format, Base64.getDecoder().decode(encoded));
   }
 
-  private MockMultipartFile png() {
+  private static MockMultipartFile png() {
     return image("png", PNG);
   }
 
@@ -716,148 +716,64 @@ class UserQaIntegrationTest extends UserQaSupport {
     assertThat(getUser(account.userId()).getProfileImagePublicId()).isEqualTo("qa-new");
   }
 
-  @Test
-  @DisplayName("BE-EDGE-23: 빈 파일 등록을 거부한다")
-  void beEdge23RejectsEmptyImage() throws Exception {
+  @DisplayName("BE-EDGE-23: 잘못된 이미지를 거부하고 기존 프로필을 유지한다")
+  @ParameterizedTest(name = "BE-EDGE-23: {0}")
+  @MethodSource("invalidImageCases")
+  void beEdge23RejectsInvalidImage(
+      String scenario, int status, String code, List<MockMultipartFile> files) throws Exception {
     // given
     TestAccount account = createAccount();
     useExistingImage(account);
     User original = getUser(account.userId());
-    MockMultipartFile file = new MockMultipartFile("file", "a.png", "image/png", new byte[0]);
 
     // when
-    ResultActions response = edit(account, "{}", file);
+    ResultActions response = edit(account, "{}", files.toArray(MockMultipartFile[]::new));
 
     // then
-    assertRejectedImage(account, original, response, 400, "INVALID_IMAGE_FILE");
+    error(response, status, code);
+    assertNoProfileChanges(account, original);
+    verifyNoInteractions(images);
   }
 
-  @Test
-  @DisplayName("BE-EDGE-23: 본문이 손상된 PNG 등록을 거부한다")
-  void beEdge23RejectsCorruptPng() throws Exception {
-    // given
-    TestAccount account = createAccount();
-    useExistingImage(account);
-    User original = getUser(account.userId());
-    MockMultipartFile file = image("png", PNG.substring(0, 16));
-
-    // when
-    ResultActions response = edit(account, "{}", file);
-
-    // then
-    assertRejectedImage(account, original, response, 400, "INVALID_IMAGE_FILE");
-  }
-
-  @Test
-  @DisplayName("BE-EDGE-23: 가로 4097픽셀 이미지 등록을 거부한다")
-  void beEdge23RejectsOversizedWidth() throws Exception {
-    // given
-    TestAccount account = createAccount();
-    useExistingImage(account);
-    User original = getUser(account.userId());
-    MockMultipartFile file = image("png", WIDE);
-
-    // when
-    ResultActions response = edit(account, "{}", file);
-
-    // then
-    assertRejectedImage(account, original, response, 400, "INVALID_IMAGE_FILE");
-  }
-
-  @Test
-  @DisplayName("BE-EDGE-23: 애니메이션 PNG 등록을 거부한다")
-  void beEdge23RejectsAnimatedPng() throws Exception {
-    // given
-    TestAccount account = createAccount();
-    useExistingImage(account);
-    User original = getUser(account.userId());
-    MockMultipartFile file = image("png", APNG);
-
-    // when
-    ResultActions response = edit(account, "{}", file);
-
-    // then
-    assertRejectedImage(account, original, response, 415, "UNSUPPORTED_IMAGE_FORMAT");
-  }
-
-  @Test
-  @DisplayName("BE-EDGE-23: 애니메이션 WebP 등록을 거부한다")
-  void beEdge23RejectsAnimatedWebp() throws Exception {
-    // given
-    TestAccount account = createAccount();
-    useExistingImage(account);
-    User original = getUser(account.userId());
-    MockMultipartFile file = image("webp", AWEBP);
-
-    // when
-    ResultActions response = edit(account, "{}", file);
-
-    // then
-    assertRejectedImage(account, original, response, 415, "UNSUPPORTED_IMAGE_FORMAT");
-  }
-
-  @Test
-  @DisplayName("BE-EDGE-23: 내용과 확장자가 다른 이미지 등록을 거부한다")
-  void beEdge23RejectsWrongExtension() throws Exception {
-    // given
-    TestAccount account = createAccount();
-    useExistingImage(account);
-    User original = getUser(account.userId());
-    MockMultipartFile file = image("jpeg", PNG);
-
-    // when
-    ResultActions response = edit(account, "{}", file);
-
-    // then
-    assertRejectedImage(account, original, response, 415, "UNSUPPORTED_IMAGE_FORMAT");
-  }
-
-  @Test
-  @DisplayName("BE-EDGE-23: 실제 형식과 MIME이 다른 이미지 등록을 거부한다")
-  void beEdge23RejectsWrongMimeType() throws Exception {
-    // given
-    TestAccount account = createAccount();
-    useExistingImage(account);
-    User original = getUser(account.userId());
-    MockMultipartFile file = new MockMultipartFile("file", "a.png", "image/jpeg", png().getBytes());
-
-    // when
-    ResultActions response = edit(account, "{}", file);
-
-    // then
-    assertRejectedImage(account, original, response, 415, "UNSUPPORTED_IMAGE_FORMAT");
-  }
-
-  @Test
-  @DisplayName("BE-EDGE-23: 5MiB를 1바이트 초과한 이미지 등록을 거부한다")
-  void beEdge23RejectsLargeFile() throws Exception {
-    // given
-    TestAccount account = createAccount();
-    useExistingImage(account);
-    User original = getUser(account.userId());
-    MockMultipartFile file =
-        new MockMultipartFile("file", "a.png", "image/png", pngBytes(MAX_IMAGE_BYTES + 1));
-
-    // when
-    ResultActions response = edit(account, "{}", file);
-
-    // then
-    assertRejectedImage(account, original, response, 413, "IMAGE_FILE_TOO_LARGE");
-  }
-
-  @Test
-  @DisplayName("BE-EDGE-23: 이미지 두 개를 한 번에 전송하면 등록을 거부한다")
-  void beEdge23TwoFiles() throws Exception {
-    // given
-    TestAccount account = createAccount();
-    useExistingImage(account);
-    User original = getUser(account.userId());
-
-    // when
-    ResultActions response = edit(account, "{}", png(), png());
-
-    // then
-    assertRejectedImage(account, original, response, 400, "INVALID_IMAGE_FILE");
+  private static Stream<Arguments> invalidImageCases() {
+    return Stream.of(
+        Arguments.of(
+            "빈 파일 등록을 거부한다",
+            400,
+            "INVALID_IMAGE_FILE",
+            List.of(new MockMultipartFile("file", "a.png", "image/png", new byte[0]))),
+        Arguments.of(
+            "본문이 손상된 PNG 등록을 거부한다",
+            400,
+            "INVALID_IMAGE_FILE",
+            List.of(image("png", PNG.substring(0, 16)))),
+        Arguments.of(
+            "가로 4097픽셀 이미지 등록을 거부한다", 400, "INVALID_IMAGE_FILE", List.of(image("png", WIDE))),
+        Arguments.of(
+            "애니메이션 PNG 등록을 거부한다", 415, "UNSUPPORTED_IMAGE_FORMAT", List.of(image("png", APNG))),
+        Arguments.of(
+            "애니메이션 WebP 등록을 거부한다", 415, "UNSUPPORTED_IMAGE_FORMAT", List.of(image("webp", AWEBP))),
+        Arguments.of(
+            "내용과 확장자가 다른 이미지 등록을 거부한다",
+            415,
+            "UNSUPPORTED_IMAGE_FORMAT",
+            List.of(image("jpeg", PNG))),
+        Arguments.of(
+            "실제 형식과 MIME이 다른 이미지 등록을 거부한다",
+            415,
+            "UNSUPPORTED_IMAGE_FORMAT",
+            List.of(
+                new MockMultipartFile(
+                    "file", "a.png", "image/jpeg", Base64.getDecoder().decode(PNG)))),
+        Arguments.of(
+            "5MiB를 1바이트 초과한 이미지 등록을 거부한다",
+            413,
+            "IMAGE_FILE_TOO_LARGE",
+            List.of(
+                new MockMultipartFile(
+                    "file", "a.png", "image/png", pngBytes(MAX_IMAGE_BYTES + 1)))),
+        Arguments.of(
+            "이미지 두 개를 한 번에 전송하면 등록을 거부한다", 400, "INVALID_IMAGE_FILE", List.of(png(), png())));
   }
 
   @Test
@@ -1501,15 +1417,7 @@ class UserQaIntegrationTest extends UserQaSupport {
         account.userId());
   }
 
-  private void assertRejectedImage(
-      TestAccount account, User original, ResultActions response, int status, String code)
-      throws Exception {
-    error(response, status, code);
-    assertNoProfileChanges(account, original);
-    verifyNoInteractions(images);
-  }
-
-  private byte[] pngBytes(int size) {
+  private static byte[] pngBytes(int size) {
     byte[] image = Base64.getDecoder().decode(PNG);
     int end = image.length - 12;
     int payload = size - image.length - 12;

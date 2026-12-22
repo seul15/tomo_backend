@@ -46,6 +46,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 class AuthQaIntegrationTest extends UserQaSupport {
 
+  private static final long LOCK_ORDER_TIMEOUT_SECONDS = 10L;
   private static final long REUSE_GRACE_MILLIS = Duration.ofSeconds(10).toMillis();
   private static final String HISTORY_SUFFIX = ":history";
   private static final String LOGOUT = AUTH + "logout";
@@ -560,7 +561,7 @@ class AuthQaIntegrationTest extends UserQaSupport {
         Future<ResultActions> result =
             executor.submit(
                 () -> logout ? request(account, post(LOGOUT)) : refresh(account.refreshToken()));
-        response = result.get(15, TimeUnit.SECONDS);
+        response = result.get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
       } finally {
         lock.unlock();
       }
@@ -860,10 +861,8 @@ class AuthQaIntegrationTest extends UserQaSupport {
     assertThat(data.at("/user/profileImageUrl").asText()).isEqualTo(DEFAULT_IMAGE);
     String access = data.path("accessToken").asText();
     String token = data.path("refreshToken").asText();
-    assertThat(accessTokenProvider.verify(access).userId()).isEqualTo(account.userId());
-    long id = accessTokenProvider.verify(access).loginSessionId();
+    long id = assertTokenOwner(account, access, token);
     assertThat(id).isNotEqualTo(account.sessionId());
-    assertThat(refreshTokens.extractSessionId(token)).isEqualTo(id);
     TestAccount loggedIn = new TestAccount(account.userId(), id, access, token);
     assertThat(redis.opsForValue().get(redisKey(loggedIn))).isNotBlank();
     assertThat(getProfile(loggedIn).path("nickname").asText())
@@ -943,10 +942,33 @@ class AuthQaIntegrationTest extends UserQaSupport {
     TestAccount control = createAccount();
     CountDownLatch firstLocked = new CountDownLatch(1);
     CountDownLatch secondEntered = new CountDownLatch(1);
+    arrangeLockOrder(account, refreshFirst, firstLocked, secondEntered);
+
+    // when
+    LogoutRace result = runOrderedLogout(account, refreshFirst, firstLocked, secondEntered);
+
+    // then
+    emptySuccess(result.logout());
+    if (refreshFirst) {
+      assertTokensBlocked(rotatedAccount(account, success(result.rotation()).path("data")));
+    } else {
+      error(result.rotation(), 401, INVALID_REFRESH);
+    }
+    assertRefreshRevoked(account);
+    assertTokensBlocked(account);
+    assertOneActiveSession(otherDevice);
+    getProfile(control);
+  }
+
+  private void arrangeLockOrder(
+      TestAccount account,
+      boolean refreshFirst,
+      CountDownLatch firstLocked,
+      CountDownLatch secondEntered) {
     Answer<Object> holdLock =
         call -> {
           firstLocked.countDown();
-          assertThat(secondEntered.await(10, TimeUnit.SECONDS)).isTrue();
+          assertThat(secondEntered.await(LOCK_ORDER_TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
           return call.callRealMethod();
         };
     Answer<Object> notifyFirst =
@@ -965,39 +987,30 @@ class AuthQaIntegrationTest extends UserQaSupport {
           .invalidateOwnedSession(account.userId(), account.sessionId());
       doAnswer(notifyFirst).when(sessionFacade).refresh(account.refreshToken());
     }
+  }
 
-    // when
-    ResultActions rotation;
-    ResultActions logout;
+  private record LogoutRace(ResultActions rotation, ResultActions logout) {}
+
+  private LogoutRace runOrderedLogout(
+      TestAccount account,
+      boolean refreshFirst,
+      CountDownLatch firstLocked,
+      CountDownLatch secondEntered)
+      throws Exception {
     try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
       Future<ResultActions> first =
           executor.submit(
               () ->
                   refreshFirst ? refresh(account.refreshToken()) : request(account, post(LOGOUT)));
       try {
-        assertThat(firstLocked.await(10, TimeUnit.SECONDS)).isTrue();
-        if (refreshFirst) {
-          logout = request(account, post(LOGOUT));
-          rotation = first.get(15, TimeUnit.SECONDS);
-        } else {
-          rotation = refresh(account.refreshToken());
-          logout = first.get(15, TimeUnit.SECONDS);
-        }
+        assertThat(firstLocked.await(LOCK_ORDER_TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
+        ResultActions second =
+            refreshFirst ? request(account, post(LOGOUT)) : refresh(account.refreshToken());
+        ResultActions completed = first.get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        return refreshFirst ? new LogoutRace(completed, second) : new LogoutRace(second, completed);
       } finally {
         secondEntered.countDown();
       }
     }
-
-    // then
-    emptySuccess(logout);
-    if (refreshFirst) {
-      assertTokensBlocked(rotatedAccount(account, success(rotation).path("data")));
-    } else {
-      error(rotation, 401, INVALID_REFRESH);
-    }
-    assertRefreshRevoked(account);
-    assertTokensBlocked(account);
-    assertOneActiveSession(otherDevice);
-    getProfile(control);
   }
 }

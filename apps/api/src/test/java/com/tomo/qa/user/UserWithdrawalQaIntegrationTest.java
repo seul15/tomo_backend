@@ -52,7 +52,9 @@ import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -402,7 +404,7 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
       } finally {
         release.countDown();
       }
-      completed = first.get(15, TimeUnit.SECONDS);
+      completed = first.get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     }
 
     // then
@@ -558,7 +560,7 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     stubSocialIdentity("qa-" + account.userId());
     String id = success(focus(account)).at("/data/sessionId").asText();
     processFocusOutbox();
-    String key = "focus:session:{" + id + "}";
+    String key = focusKey(id);
     assertThat(redis.hasKey(key)).isTrue();
     doThrow(new IllegalStateException("QA"))
         .doCallRealMethod()
@@ -703,13 +705,14 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     processFocusOutbox();
 
     // then
-    assertWithdrawalRace(
-        results,
-        account,
-        otherAccount,
-        INVALID_ACCESS,
-        "PROFILE_UPDATE_FORBIDDEN",
-        "CONCURRENT_REQUEST_CONFLICT");
+    assertRaceOutcome(
+        results.get(1),
+        Map.of(
+            401, INVALID_ACCESS,
+            403, "PROFILE_UPDATE_FORBIDDEN",
+            409, "CONCURRENT_REQUEST_CONFLICT"),
+        data -> assertThat(data.isMissingNode()).isTrue());
+    assertWithdrawalState(results.get(0), account, otherAccount);
   }
 
   @Test
@@ -719,26 +722,27 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     TestAccount account = createAccount();
     stubSocialIdentity("qa-" + account.userId());
     TestAccount otherAccount = createAccount();
+    TestAccount ordered = createAccount();
     clock.set(clock.instant().plusSeconds(1));
 
     // when
     List<ResultActions> results =
         runConcurrently(() -> withdraw(account), () -> refresh(account.refreshToken()));
+    CommitRequests requests =
+        aroundWithdrawalCommit(ordered, () -> refresh(ordered.refreshToken()));
     processFocusOutbox();
 
     // then
-    assertWithdrawalRace(
-        results,
-        account,
-        otherAccount,
-        INVALID_REFRESH,
-        "TOKEN_REFRESH_FORBIDDEN",
-        "SESSION_STATE_CONFLICT");
-    if (results.get(1).andReturn().getResponse().getStatus() == 200) {
-      TestAccount issued = rotatedAccount(account, success(results.get(1)).path("data"));
-      assertTokensBlocked(issued);
-    }
+    assertWithdrawalState(results.get(0), account, otherAccount);
+    assertRaceOutcome(
+        results.get(1),
+        Map.of(401, INVALID_REFRESH, 403, "TOKEN_REFRESH_FORBIDDEN", 409, "SESSION_STATE_CONFLICT"),
+        data -> assertTokensBlocked(rotatedAccount(account, data)));
     assertRefreshRevoked(account);
+    assertWithdrawalState(requests.withdrawal(), ordered, otherAccount);
+    assertTokensBlocked(rotatedAccount(ordered, success(requests.before()).path("data")));
+    error(requests.after(), 401, INVALID_REFRESH);
+    assertRefreshRevoked(ordered);
   }
 
   @Test
@@ -748,19 +752,23 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     TestAccount account = createAccount();
     stubSocialIdentity("qa-" + account.userId());
     TestAccount otherAccount = createAccount();
+    TestAccount ordered = createAccount();
 
     // when
     List<ResultActions> results = runConcurrently(() -> withdraw(account), () -> focus(account));
+    CommitRequests requests = aroundWithdrawalCommit(ordered, () -> focus(ordered));
+    processFocusOutbox();
     processFocusOutbox();
 
     // then
-    assertWithdrawalRace(
-        results, account, otherAccount, INVALID_ACCESS, "FOCUS_SESSION_CREATE_FORBIDDEN", null);
-    if (results.get(1).andReturn().getResponse().getStatus() == 200) {
-      String sessionId = success(results.get(1)).at("/data/sessionId").asText("");
-      processFocusOutbox();
-      assertFocusCleanup(sessionId);
-    }
+    assertWithdrawalState(results.get(0), account, otherAccount);
+    assertRaceOutcome(
+        results.get(1),
+        Map.of(401, INVALID_ACCESS, 403, "FOCUS_SESSION_CREATE_FORBIDDEN"),
+        data -> assertFocusCleanup(data.path("sessionId").asText("")));
+    assertWithdrawalState(requests.withdrawal(), ordered, otherAccount);
+    assertFocusCleanup(success(requests.before()).at("/data/sessionId").asText(""));
+    error(requests.after(), 401, INVALID_ACCESS);
   }
 
   @Test
@@ -839,7 +847,7 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
 
   private static void await(CountDownLatch latch) {
     try {
-      if (!latch.await(15, TimeUnit.SECONDS)) {
+      if (!latch.await(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
         throw new IllegalStateException("동시성 테스트의 대기 시간이 초과되었습니다.");
       }
     } catch (InterruptedException exception) {
@@ -848,27 +856,73 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     }
   }
 
-  private void assertWithdrawalRace(
-      List<ResultActions> results,
-      TestAccount account,
-      TestAccount otherAccount,
-      String unauthorized,
-      String forbidden,
-      String conflict)
+  private record CommitRequests(
+      ResultActions before, ResultActions after, ResultActions withdrawal) {}
+
+  private CommitRequests aroundWithdrawalCommit(TestAccount account, Callable<ResultActions> action)
       throws Exception {
-    emptySuccess(results.get(0));
-    int status = results.get(1).andReturn().getResponse().getStatus();
-    ResultActions competing = results.get(1);
-    switch (status) {
-      case 200 -> success(competing);
-      case 401 -> error(competing, 401, unauthorized);
-      case 403 -> error(competing, 403, forbidden);
-      case 409 -> {
-        assertThat(conflict).isNotNull();
-        error(competing, 409, conflict);
+    stubSocialIdentity("qa-" + account.userId());
+    CountDownLatch beforeCommit = new CountDownLatch(1);
+    CountDownLatch allowCommit = new CountDownLatch(1);
+    CountDownLatch afterCommit = new CountDownLatch(1);
+    CountDownLatch allowCleanup = new CountDownLatch(1);
+    doAnswer(
+            call -> {
+              beforeCommit.countDown();
+              await(allowCommit);
+              return null;
+            })
+        .when(oauth)
+        .postFormWithoutResponseBody(anyString(), any());
+    doAnswer(
+            call -> {
+              afterCommit.countDown();
+              await(allowCleanup);
+              return call.callRealMethod();
+            })
+        .when(refreshTokens)
+        .revokeBeforeSessionDeletion(eq(account.sessionId()), any());
+
+    try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+      Future<ResultActions> withdrawal = executor.submit(() -> withdraw(account));
+      try {
+        await(beforeCommit);
+        ResultActions before = action.call();
+        assertThat(afterCommit.getCount()).isOne();
+        allowCommit.countDown();
+        await(afterCommit);
+        ResultActions after = action.call();
+        assertThat(withdrawal.isDone()).isFalse();
+        allowCleanup.countDown();
+        return new CommitRequests(
+            before, after, withdrawal.get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+      } finally {
+        allowCommit.countDown();
+        allowCleanup.countDown();
       }
-      default -> throw new AssertionError("예상하지 않은 경합 응답 " + status);
     }
+  }
+
+  @FunctionalInterface
+  private interface SuccessCheck {
+    void verify(JsonNode data) throws Exception;
+  }
+
+  private void assertRaceOutcome(
+      ResultActions competing, Map<Integer, String> errors, SuccessCheck onSuccess)
+      throws Exception {
+    int status = competing.andReturn().getResponse().getStatus();
+    if (status == 200) {
+      onSuccess.verify(success(competing).path("data"));
+      return;
+    }
+    assertThat(errors).containsKey(status);
+    error(competing, status, errors.get(status));
+  }
+
+  private void assertWithdrawalState(
+      ResultActions withdrawal, TestAccount account, TestAccount otherAccount) throws Exception {
+    emptySuccess(withdrawal);
     assertDeleted(account);
     assertTokensBlocked(account);
     assertThat(
@@ -1007,8 +1061,7 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
         .isEqualTo(expected);
     assertThat(reflections.existsById(history.reflectionId())).isEqualTo(expected == 1);
     assertThat(distractions.findAllByFocusReflectionId(history.reflectionId())).hasSize(expected);
-    assertThat(redis.hasKey("focus:session:{" + history.sessionId() + "}"))
-        .isEqualTo(expected == 1);
+    assertThat(redis.hasKey(focusKey(history.sessionId()))).isEqualTo(expected == 1);
   }
 
   @Test
@@ -1141,27 +1194,35 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     return AopTestUtils.getUltimateTargetObject(service);
   }
 
+  private static Answer<Object> failAfterStep(FailureStep step, AtomicBoolean injected) {
+    return call -> {
+      call.callRealMethod();
+      injected.set(true);
+      throw new IllegalStateException("QA " + step);
+    };
+  }
+
+  private static Answer<Object> failBeforeCommit(AtomicBoolean injected) {
+    return call -> {
+      Object result = call.callRealMethod();
+      TransactionSynchronizationManager.registerSynchronization(
+          new TransactionSynchronization() {
+            @Override
+            public void beforeCommit(boolean readOnly) {
+              injected.set(true);
+              throw new IllegalStateException("QA");
+            }
+          });
+      return result;
+    };
+  }
+
   private AtomicBoolean failWithdrawalOnce(
       FailureStep step, TestAccount account, StudyHistory history) {
     AtomicBoolean injected = new AtomicBoolean();
     String id = account.userId();
     Answer<Object> failure =
-        call -> {
-          Object result = call.callRealMethod();
-          if (step != FailureStep.COMMIT) {
-            injected.set(true);
-            throw new IllegalStateException("QA " + step);
-          }
-          TransactionSynchronizationManager.registerSynchronization(
-              new TransactionSynchronization() {
-                @Override
-                public void beforeCommit(boolean readOnly) {
-                  injected.set(true);
-                  throw new IllegalStateException("QA");
-                }
-              });
-          return result;
-        };
+        step == FailureStep.COMMIT ? failBeforeCommit(injected) : failAfterStep(step, injected);
     Stubber once = doAnswer(failure).doCallRealMethod();
     switch (step) {
       case PREPARE -> once.when(target(commands)).prepareWithdrawal(eq(id), any());
@@ -1182,10 +1243,10 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
 
   private void assertFocusCleanup(String sessionId) {
     assertThat(sessionId).isNotBlank();
-    assertThat(redis.hasKey("focus:session:{" + sessionId + "}")).isFalse();
-    assertThat(redis.opsForZSet().score("focus:recovery:deadlines", sessionId)).isNull();
-    assertThat(redis.opsForZSet().score("focus:disconnect:deadlines", sessionId)).isNull();
-    assertThat(redis.opsForValue().get("focus:session:version:{" + sessionId + "}")).isNotBlank();
+    assertThat(redis.hasKey(focusKey(sessionId))).isFalse();
+    assertThat(redis.opsForZSet().score(RECOVERY_DEADLINES, sessionId)).isNull();
+    assertThat(redis.opsForZSet().score(DISCONNECT_DEADLINES, sessionId)).isNull();
+    assertThat(redis.opsForValue().get(focusVersionKey(sessionId))).isNotBlank();
     assertThat(
             jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM focus_session_outbox WHERE session_id = ?",
@@ -1332,7 +1393,7 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     stubSocialIdentity("qa-" + account.userId());
     String sessionId = success(focus(account)).at("/data/sessionId").asText();
     processFocusOutbox();
-    String versionKey = "focus:session:version:{" + sessionId + "}";
+    String versionKey = focusVersionKey(sessionId);
     String previous = Objects.requireNonNull(redis.opsForValue().get(versionKey));
     long lastSeen = clock.millis();
     emptySuccess(withdraw(account));
