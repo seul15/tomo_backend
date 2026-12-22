@@ -19,21 +19,28 @@ import com.tomo.common.exception.BusinessException;
 import com.tomo.integration.redis.RedisStringClient;
 import com.tomo.user.entity.LoginSession;
 import com.tomo.user.entity.SocialProvider;
+import com.tomo.user.service.LoginSessionFacade;
+import com.tomo.user.service.LoginSessionService;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.stubbing.Answer;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -44,6 +51,8 @@ class AuthQaIntegrationTest extends UserQaSupport {
   private static final String LOGOUT = AUTH + "logout";
 
   @Autowired private RedissonClient locks;
+  @MockitoSpyBean private LoginSessionService sessions;
+  @MockitoSpyBean private LoginSessionFacade sessionFacade;
   @MockitoSpyBean private RedisStringClient rotationClient;
 
   @Test
@@ -122,11 +131,9 @@ class AuthQaIntegrationTest extends UserQaSupport {
     String id = trackIdentity(SocialProvider.GOOGLE, subject);
 
     // then
-    assertThat(signupTokens.verify(loginResponse.path("signupToken").asText())).isEqualTo(id);
-    assertThat(loginResponse.path("signupTokenExpiresIn").asLong()).isEqualTo(SIGNUP_TTL_SECONDS);
-    assertThat(loginResponse.hasNonNull("accessToken")).isFalse();
-    assertThat(loginResponse.hasNonNull("refreshToken")).isFalse();
-    success(login(SocialProvider.GOOGLE, "second"));
+    assertPendingLogin(loginResponse, id);
+    JsonNode repeated = success(login(SocialProvider.GOOGLE, "second")).path("data");
+    assertPendingLogin(repeated, id);
     assertThat(trackIdentity(SocialProvider.GOOGLE, subject)).isEqualTo(id);
     assertPendingUnchanged(id);
   }
@@ -142,10 +149,7 @@ class AuthQaIntegrationTest extends UserQaSupport {
     JsonNode loginResponse = success(login(SocialProvider.GOOGLE, "active")).path("data");
 
     // then
-    assertTokens(loginResponse);
-    assertThat(loginResponse.at("/user/nickname").asText())
-        .isEqualTo(getUser(account.userId()).getNickname());
-    assertThat(loginResponse.at("/user/profileImageUrl").asText()).isEqualTo(DEFAULT_IMAGE);
+    assertActiveLogin(loginResponse, account);
     assertThat(countSessions(account.userId())).isEqualTo(2);
   }
 
@@ -190,11 +194,9 @@ class AuthQaIntegrationTest extends UserQaSupport {
     String id = trackIdentity(SocialProvider.KAKAO, subject);
 
     // then
-    assertThat(signupTokens.verify(loginResponse.path("signupToken").asText())).isEqualTo(id);
-    assertThat(loginResponse.path("signupTokenExpiresIn").asLong()).isEqualTo(SIGNUP_TTL_SECONDS);
-    assertThat(loginResponse.hasNonNull("accessToken")).isFalse();
-    assertThat(loginResponse.hasNonNull("refreshToken")).isFalse();
-    success(login(SocialProvider.KAKAO, "second"));
+    assertPendingLogin(loginResponse, id);
+    JsonNode repeated = success(login(SocialProvider.KAKAO, "second")).path("data");
+    assertPendingLogin(repeated, id);
     assertThat(trackIdentity(SocialProvider.KAKAO, subject)).isEqualTo(id);
     assertPendingUnchanged(id);
   }
@@ -210,10 +212,7 @@ class AuthQaIntegrationTest extends UserQaSupport {
     JsonNode loginResponse = success(login(SocialProvider.KAKAO, "active")).path("data");
 
     // then
-    assertTokens(loginResponse);
-    assertThat(loginResponse.at("/user/nickname").asText())
-        .isEqualTo(getUser(account.userId()).getNickname());
-    assertThat(loginResponse.at("/user/profileImageUrl").asText()).isEqualTo(DEFAULT_IMAGE);
+    assertActiveLogin(loginResponse, account);
     assertThat(countSessions(account.userId())).isEqualTo(2);
   }
 
@@ -276,7 +275,7 @@ class AuthQaIntegrationTest extends UserQaSupport {
     // then
     emptySuccess(response);
     assertThat(loginSessionRepository.existsById(account.sessionId())).isFalse();
-    assertThat(redis.opsForValue().get(redisKey(account))).isEqualTo("__REVOKED__");
+    assertRefreshRevoked(account);
     assertTokensBlocked(account);
     getProfile(otherDevice);
     success(refresh(otherDevice.refreshToken()));
@@ -323,14 +322,15 @@ class AuthQaIntegrationTest extends UserQaSupport {
       if (result.andReturn().getResponse().getStatus() == 200) {
         JsonNode issued = success(result).path("data");
         assertTokens(issued);
+        TestAccount rotated = rotatedAccount(account, issued);
         String currentHash = redis.opsForValue().get(redisKey(account));
         assertThat(currentHash).isNotBlank().isNotEqualTo(oldHash);
         assertThat(redis.opsForValue().get(redisKey(account) + HISTORY_SUFFIX))
             .startsWith(currentHash + ":" + oldHash + ":");
         assertThat(getSession(account).getExpiresAt()).isEqualTo(now().plusDays(7));
         assertThat(redis.opsForValue().get(redisKey(otherDevice))).isEqualTo(otherHash);
-        assertThat(accessTokenProvider.verify(issued.path("accessToken").asText()).loginSessionId())
-            .isEqualTo(account.sessionId());
+        getProfile(rotated);
+        success(refresh(rotated.refreshToken()));
       } else {
         error(result, 401, INVALID_REFRESH);
       }
@@ -338,6 +338,7 @@ class AuthQaIntegrationTest extends UserQaSupport {
     assertThat(countSessions(account.userId())).isEqualTo(2);
     getProfile(account);
     getProfile(otherDevice);
+    success(refresh(otherDevice.refreshToken()));
   }
 
   @Test
@@ -411,6 +412,7 @@ class AuthQaIntegrationTest extends UserQaSupport {
   void beEdge17LogoutRace() throws Exception {
     // given
     TestAccount account = createAccount();
+    clock.set(clock.instant().plusSeconds(1));
     TestAccount otherDevice = createSession(account.userId());
 
     // when
@@ -422,8 +424,7 @@ class AuthQaIntegrationTest extends UserQaSupport {
     emptySuccess(results.get(1));
     ResultActions rotation = results.get(0);
     if (rotation.andReturn().getResponse().getStatus() == 200) {
-      String token = success(rotation).at("/data/refreshToken").asText();
-      error(refresh(token), 401, INVALID_REFRESH);
+      assertTokensBlocked(rotatedAccount(account, success(rotation).path("data")));
     } else {
       error(rotation, 401, INVALID_REFRESH);
     }
@@ -543,9 +544,10 @@ class AuthQaIntegrationTest extends UserQaSupport {
     verifyNoInteractions(oauth);
   }
 
-  @Test
-  @DisplayName("BE-EDGE-17: 세션 잠금을 5초 안에 얻지 못하면 재발급 충돌을 반환한다")
-  void beEdge17LockTimeout() throws Exception {
+  @DisplayName("BE-EDGE-17: 세션 잠금 대기 시간을 초과하면 충돌을 반환한다")
+  @ParameterizedTest(name = "BE-EDGE-17: {0} 시 세션 잠금을 얻지 못하면 기존 세션을 유지한다")
+  @CsvSource({"재발급,false", "로그아웃,true"})
+  void beEdge17LockTimeout(String scenario, boolean logout) throws Exception {
     // given
     TestAccount account = createAccount();
     RLock lock = locks.getLock("auth:login-session:lock:" + account.sessionId());
@@ -555,7 +557,9 @@ class AuthQaIntegrationTest extends UserQaSupport {
     try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
       lock.lock();
       try {
-        Future<ResultActions> result = executor.submit(() -> refresh(account.refreshToken()));
+        Future<ResultActions> result =
+            executor.submit(
+                () -> logout ? request(account, post(LOGOUT)) : refresh(account.refreshToken()));
         response = result.get(15, TimeUnit.SECONDS);
       } finally {
         lock.unlock();
@@ -835,8 +839,165 @@ class AuthQaIntegrationTest extends UserQaSupport {
     // then
     error(response, 401, INVALID_REFRESH);
     getProfile(otherDevice);
+    assertRefreshRevoked(account);
     error(refresh(next), 401, INVALID_REFRESH);
     error(request(account, get(PROFILE)), 401, INVALID_ACCESS);
     assertThat(countSessions(account.userId())).isOne();
+  }
+
+  private void assertPendingLogin(JsonNode data, String userId) {
+    assertThat(signupTokens.verify(data.path("signupToken").asText())).isEqualTo(userId);
+    assertThat(data.path("signupTokenExpiresIn").asLong()).isEqualTo(SIGNUP_TTL_SECONDS);
+    assertThat(data.hasNonNull("accessToken")).isFalse();
+    assertThat(data.hasNonNull("refreshToken")).isFalse();
+  }
+
+  private void assertActiveLogin(JsonNode data, TestAccount account) throws Exception {
+    assertTokens(data);
+    assertThat(data.at("/user/role").asText()).isEqualTo("USER");
+    assertThat(data.at("/user/nickname").asText())
+        .isEqualTo(getUser(account.userId()).getNickname());
+    assertThat(data.at("/user/profileImageUrl").asText()).isEqualTo(DEFAULT_IMAGE);
+    String access = data.path("accessToken").asText();
+    String token = data.path("refreshToken").asText();
+    assertThat(accessTokenProvider.verify(access).userId()).isEqualTo(account.userId());
+    long id = accessTokenProvider.verify(access).loginSessionId();
+    assertThat(id).isNotEqualTo(account.sessionId());
+    assertThat(refreshTokens.extractSessionId(token)).isEqualTo(id);
+    TestAccount loggedIn = new TestAccount(account.userId(), id, access, token);
+    assertThat(redis.opsForValue().get(redisKey(loggedIn))).isNotBlank();
+    assertThat(getProfile(loggedIn).path("nickname").asText())
+        .isEqualTo(data.at("/user/nickname").asText());
+    success(refresh(token));
+  }
+
+  @DisplayName("BE-EDGE-16: 요청 처리 지연 시간에 따라 직전 토큰 재사용 시 세션 폐기를 결정한다")
+  @ParameterizedTest(name = "BE-EDGE-16: 요청 처리가 {0}초 지연되면 해당 세션을 {1}한다")
+  @CsvSource({"9.999,폐기,9999,true", "10.000,유지,10000,false", "10.001,유지,10001,false"})
+  void beEdge16DelayedReuse(String seconds, String outcome, long delay, boolean revoke)
+      throws Exception {
+    // given
+    TestAccount account = createAccount();
+    clock.set(clock.instant().plusSeconds(1));
+    TestAccount control = createAccount();
+    TestAccount rotated =
+        rotatedAccount(account, success(refresh(account.refreshToken())).path("data"));
+    useRotationTime(account, REUSE_GRACE_MILLIS + 1);
+    doAnswer(
+            call -> {
+              clock.set(clock.instant().plusMillis(delay));
+              return call.callRealMethod();
+            })
+        .doCallRealMethod()
+        .when(refreshTokens)
+        .extractSessionId(account.refreshToken());
+
+    // when
+    ResultActions response = refresh(account.refreshToken());
+
+    // then
+    error(response, 401, INVALID_REFRESH);
+    if (revoke) {
+      assertRefreshRevoked(account);
+      assertTokensBlocked(rotated);
+      assertThat(countSessions(account.userId())).isZero();
+    } else {
+      assertOneActiveSession(rotated);
+      success(refresh(rotated.refreshToken()));
+    }
+    getProfile(control);
+  }
+
+  @Test
+  @DisplayName("BE-EDGE-17: 로그아웃 세션 삭제가 실패하면 DB와 재발급 토큰을 유지한다")
+  void beEdge17RollbackLogout() throws Exception {
+    // given
+    TestAccount account = createAccount();
+    String before = redis.opsForValue().get(redisKey(account));
+    doAnswer(
+            call -> {
+              call.callRealMethod();
+              throw new IllegalStateException("QA");
+            })
+        .when(AopTestUtils.<LoginSessionService>getUltimateTargetObject(sessions))
+        .invalidateOwnedSession(account.userId(), account.sessionId());
+
+    // when
+    ResultActions response = request(account, post(LOGOUT));
+
+    // then
+    error(response, 500, INTERNAL);
+    assertOneActiveSession(account);
+    assertThat(redis.opsForValue().get(redisKey(account))).isEqualTo(before);
+    success(refresh(account.refreshToken()));
+  }
+
+  @DisplayName("BE-EDGE-17: 세션 잠금 획득 순서에 따라 재발급 결과가 결정된다")
+  @ParameterizedTest(name = "BE-EDGE-17: {0}")
+  @CsvSource({"재발급이 먼저 잠금을 얻으면 로그아웃 후 새 토큰도 차단된다,true", "로그아웃이 먼저 잠금을 얻으면 대기 중인 재발급이 거부된다,false"})
+  void beEdge17OrderedLogout(String scenario, boolean refreshFirst) throws Exception {
+    // given
+    TestAccount account = createAccount();
+    clock.set(clock.instant().plusSeconds(1));
+    TestAccount otherDevice = createSession(account.userId());
+    TestAccount control = createAccount();
+    CountDownLatch firstLocked = new CountDownLatch(1);
+    CountDownLatch secondEntered = new CountDownLatch(1);
+    Answer<Object> holdLock =
+        call -> {
+          firstLocked.countDown();
+          assertThat(secondEntered.await(10, TimeUnit.SECONDS)).isTrue();
+          return call.callRealMethod();
+        };
+    Answer<Object> notifyFirst =
+        call -> {
+          secondEntered.countDown();
+          return call.callRealMethod();
+        };
+    if (refreshFirst) {
+      doAnswer(holdLock)
+          .when(refreshTokens)
+          .rotate(eq(account.refreshToken()), eq(account.sessionId()), any(), anyBoolean());
+      doAnswer(notifyFirst).when(sessionFacade).logout(account.userId(), account.sessionId());
+    } else {
+      doAnswer(holdLock)
+          .when(AopTestUtils.<LoginSessionService>getUltimateTargetObject(sessions))
+          .invalidateOwnedSession(account.userId(), account.sessionId());
+      doAnswer(notifyFirst).when(sessionFacade).refresh(account.refreshToken());
+    }
+
+    // when
+    ResultActions rotation;
+    ResultActions logout;
+    try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+      Future<ResultActions> first =
+          executor.submit(
+              () ->
+                  refreshFirst ? refresh(account.refreshToken()) : request(account, post(LOGOUT)));
+      try {
+        assertThat(firstLocked.await(10, TimeUnit.SECONDS)).isTrue();
+        if (refreshFirst) {
+          logout = request(account, post(LOGOUT));
+          rotation = first.get(15, TimeUnit.SECONDS);
+        } else {
+          rotation = refresh(account.refreshToken());
+          logout = first.get(15, TimeUnit.SECONDS);
+        }
+      } finally {
+        secondEntered.countDown();
+      }
+    }
+
+    // then
+    emptySuccess(logout);
+    if (refreshFirst) {
+      assertTokensBlocked(rotatedAccount(account, success(rotation).path("data")));
+    } else {
+      error(rotation, 401, INVALID_REFRESH);
+    }
+    assertRefreshRevoked(account);
+    assertTokensBlocked(account);
+    assertOneActiveSession(otherDevice);
+    getProfile(control);
   }
 }

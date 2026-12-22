@@ -1,6 +1,7 @@
 package com.tomo.qa.user;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -17,21 +18,29 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.tomo.integration.storage.CloudinaryProfileImageClient.UploadedImage;
+import com.tomo.notification.service.NotificationSettingsAccessService;
+import com.tomo.user.entity.AgreementType;
+import com.tomo.user.entity.DocumentPublicationStatus;
 import com.tomo.user.entity.SocialProvider;
 import com.tomo.user.entity.User;
+import com.tomo.user.repository.DocumentVersionRepository;
 import com.tomo.user.repository.UserAgreementRepository;
 import com.tomo.user.service.UserCommandService;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Stream;
+import java.util.zip.CRC32;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -42,6 +51,8 @@ class UserQaIntegrationTest extends UserQaSupport {
 
   @MockitoSpyBean private UserAgreementRepository agreementStore;
   @MockitoSpyBean private UserCommandService commands;
+  @MockitoSpyBean private DocumentVersionRepository documents;
+  @Autowired private NotificationSettingsAccessService settings;
 
   @Test
   @DisplayName("BE-04-1: 가입하면 필수 동의 3건과 기본 이미지를 저장하고 로그인한다")
@@ -57,6 +68,7 @@ class UserQaIntegrationTest extends UserQaSupport {
     assertThat(getUser(id).getAccountStatus().name()).isEqualTo("ACTIVE");
     assertThat(getUser(id).getProfileImage()).isEqualTo(DEFAULT_IMAGE);
     assertThat(getUser(id).getProfileImagePublicId()).isNull();
+    assertDefaultSettings(id);
     assertThat(countAgreements(id)).isEqualTo(REQUIRED_AGREEMENTS);
     assertThat(countSessions(id)).isOne();
     assertThat(responseBody.path("accessToken").asText("")).isNotBlank();
@@ -165,6 +177,7 @@ class UserQaIntegrationTest extends UserQaSupport {
     error(lookup, 401, INVALID_ACCESS);
     success(completed);
     error(repeated, 401, "INVALID_SIGNUP_TOKEN");
+    assertDefaultSettings(id);
     assertThat(countAgreements(id)).isEqualTo(REQUIRED_AGREEMENTS);
     assertThat(countSessions(id)).isOne();
   }
@@ -191,6 +204,7 @@ class UserQaIntegrationTest extends UserQaSupport {
         default -> throw new AssertionError("예상하지 않은 가입 응답 " + status);
       }
     }
+    assertDefaultSettings(id);
     assertThat(countAgreements(id)).isEqualTo(REQUIRED_AGREEMENTS);
     assertThat(countSessions(id)).isOne();
   }
@@ -423,10 +437,12 @@ class UserQaIntegrationTest extends UserQaSupport {
 
   @Test
   @DisplayName("BE-EDGE-22: 두 회원이 같은 닉네임을 선점하면 한 명만 저장된다")
-  void beEdge22RaceName() throws Exception {
+  void beEdge22AllowsOnlyOneConcurrentNicknameUpdate() throws Exception {
     // given
     TestAccount account = createAccount();
     TestAccount otherAccount = createAccount();
+    List<TestAccount> owners = List.of(account, otherAccount);
+    List<User> before = List.of(getUser(account.userId()), getUser(otherAccount.userId()));
     String body = "{\"nickname\":\"공동이름\"}";
 
     // when
@@ -437,9 +453,15 @@ class UserQaIntegrationTest extends UserQaSupport {
     assertThat(results)
         .extracting(r -> r.andReturn().getResponse().getStatus())
         .containsExactlyInAnyOrder(200, 409);
-    for (ResultActions result : results) {
+    for (int i = 0; i < results.size(); i++) {
+      ResultActions result = results.get(i);
+      TestAccount owner = owners.get(i);
       if (result.andReturn().getResponse().getStatus() == 409) {
         error(result, 409, "DUPLICATE_NICKNAME");
+        assertNoProfileChanges(owner, before.get(i));
+      } else {
+        emptySuccess(result);
+        assertThat(getUser(owner.userId()).getNickname()).isEqualTo("공동이름");
       }
     }
     assertThat(
@@ -572,6 +594,8 @@ class UserQaIntegrationTest extends UserQaSupport {
   void beEdge20RollbackEdit() throws Exception {
     // given
     TestAccount account = createAccount();
+    useExistingImage(account);
+    User original = getUser(account.userId());
     stubImageUpload();
     JsonNode before = getProfile(account);
     doThrow(new IllegalStateException("QA"))
@@ -579,17 +603,19 @@ class UserQaIntegrationTest extends UserQaSupport {
         .updateProfile(eq(account.userId()), any(), any());
 
     // when
-    ResultActions response = edit(account, "{}", png());
+    ResultActions response = edit(account, "{\"nickname\":\"저장실패\"}", png());
 
     // then
     error(response, 500, INTERNAL);
+    assertNoProfileChanges(account, original);
+    verify(images, never()).delete("qa-old");
     verify(images).delete("qa-new");
     assertThat(getProfile(account)).isEqualTo(before);
   }
 
   @Test
   @DisplayName("BE-EDGE-20: 가입 후 토큰 발급이 실패해도 재로그인으로 복구한다")
-  void beEdge20RecoverLogin() throws Exception {
+  void beEdge20RecoversLoginAfterTokenIssuanceFailure() throws Exception {
     // given
     String id = createPendingUser(SocialProvider.GOOGLE);
     String token = signupTokens.issue(id);
@@ -604,6 +630,7 @@ class UserQaIntegrationTest extends UserQaSupport {
     // then
     error(response, 500, INTERNAL);
     assertThat(getUser(id).getAccountStatus().name()).isEqualTo("ACTIVE");
+    assertDefaultSettings(id);
     assertThat(countAgreements(id)).isEqualTo(REQUIRED_AGREEMENTS);
     assertThat(countSessions(id)).isZero();
     stubSocialIdentity("qa-" + id);
@@ -694,15 +721,15 @@ class UserQaIntegrationTest extends UserQaSupport {
   void beEdge23RejectsEmptyImage() throws Exception {
     // given
     TestAccount account = createAccount();
+    useExistingImage(account);
+    User original = getUser(account.userId());
     MockMultipartFile file = new MockMultipartFile("file", "a.png", "image/png", new byte[0]);
 
     // when
     ResultActions response = edit(account, "{}", file);
 
     // then
-    error(response, 400, "INVALID_IMAGE_FILE");
-    assertThat(getUser(account.userId()).getProfileImage()).isEqualTo(DEFAULT_IMAGE);
-    verifyNoInteractions(images);
+    assertRejectedImage(account, original, response, 400, "INVALID_IMAGE_FILE");
   }
 
   @Test
@@ -710,15 +737,15 @@ class UserQaIntegrationTest extends UserQaSupport {
   void beEdge23RejectsCorruptPng() throws Exception {
     // given
     TestAccount account = createAccount();
+    useExistingImage(account);
+    User original = getUser(account.userId());
     MockMultipartFile file = image("png", PNG.substring(0, 16));
 
     // when
     ResultActions response = edit(account, "{}", file);
 
     // then
-    error(response, 400, "INVALID_IMAGE_FILE");
-    assertThat(getUser(account.userId()).getProfileImage()).isEqualTo(DEFAULT_IMAGE);
-    verifyNoInteractions(images);
+    assertRejectedImage(account, original, response, 400, "INVALID_IMAGE_FILE");
   }
 
   @Test
@@ -726,15 +753,15 @@ class UserQaIntegrationTest extends UserQaSupport {
   void beEdge23RejectsOversizedWidth() throws Exception {
     // given
     TestAccount account = createAccount();
+    useExistingImage(account);
+    User original = getUser(account.userId());
     MockMultipartFile file = image("png", WIDE);
 
     // when
     ResultActions response = edit(account, "{}", file);
 
     // then
-    error(response, 400, "INVALID_IMAGE_FILE");
-    assertThat(getUser(account.userId()).getProfileImage()).isEqualTo(DEFAULT_IMAGE);
-    verifyNoInteractions(images);
+    assertRejectedImage(account, original, response, 400, "INVALID_IMAGE_FILE");
   }
 
   @Test
@@ -742,15 +769,15 @@ class UserQaIntegrationTest extends UserQaSupport {
   void beEdge23RejectsAnimatedPng() throws Exception {
     // given
     TestAccount account = createAccount();
+    useExistingImage(account);
+    User original = getUser(account.userId());
     MockMultipartFile file = image("png", APNG);
 
     // when
     ResultActions response = edit(account, "{}", file);
 
     // then
-    error(response, 415, "UNSUPPORTED_IMAGE_FORMAT");
-    assertThat(getUser(account.userId()).getProfileImage()).isEqualTo(DEFAULT_IMAGE);
-    verifyNoInteractions(images);
+    assertRejectedImage(account, original, response, 415, "UNSUPPORTED_IMAGE_FORMAT");
   }
 
   @Test
@@ -758,15 +785,15 @@ class UserQaIntegrationTest extends UserQaSupport {
   void beEdge23RejectsAnimatedWebp() throws Exception {
     // given
     TestAccount account = createAccount();
+    useExistingImage(account);
+    User original = getUser(account.userId());
     MockMultipartFile file = image("webp", AWEBP);
 
     // when
     ResultActions response = edit(account, "{}", file);
 
     // then
-    error(response, 415, "UNSUPPORTED_IMAGE_FORMAT");
-    assertThat(getUser(account.userId()).getProfileImage()).isEqualTo(DEFAULT_IMAGE);
-    verifyNoInteractions(images);
+    assertRejectedImage(account, original, response, 415, "UNSUPPORTED_IMAGE_FORMAT");
   }
 
   @Test
@@ -774,15 +801,15 @@ class UserQaIntegrationTest extends UserQaSupport {
   void beEdge23RejectsWrongExtension() throws Exception {
     // given
     TestAccount account = createAccount();
+    useExistingImage(account);
+    User original = getUser(account.userId());
     MockMultipartFile file = image("jpeg", PNG);
 
     // when
     ResultActions response = edit(account, "{}", file);
 
     // then
-    error(response, 415, "UNSUPPORTED_IMAGE_FORMAT");
-    assertThat(getUser(account.userId()).getProfileImage()).isEqualTo(DEFAULT_IMAGE);
-    verifyNoInteractions(images);
+    assertRejectedImage(account, original, response, 415, "UNSUPPORTED_IMAGE_FORMAT");
   }
 
   @Test
@@ -790,15 +817,15 @@ class UserQaIntegrationTest extends UserQaSupport {
   void beEdge23RejectsWrongMimeType() throws Exception {
     // given
     TestAccount account = createAccount();
+    useExistingImage(account);
+    User original = getUser(account.userId());
     MockMultipartFile file = new MockMultipartFile("file", "a.png", "image/jpeg", png().getBytes());
 
     // when
     ResultActions response = edit(account, "{}", file);
 
     // then
-    error(response, 415, "UNSUPPORTED_IMAGE_FORMAT");
-    assertThat(getUser(account.userId()).getProfileImage()).isEqualTo(DEFAULT_IMAGE);
-    verifyNoInteractions(images);
+    assertRejectedImage(account, original, response, 415, "UNSUPPORTED_IMAGE_FORMAT");
   }
 
   @Test
@@ -806,16 +833,16 @@ class UserQaIntegrationTest extends UserQaSupport {
   void beEdge23RejectsLargeFile() throws Exception {
     // given
     TestAccount account = createAccount();
+    useExistingImage(account);
+    User original = getUser(account.userId());
     MockMultipartFile file =
-        new MockMultipartFile("file", "a.png", "image/png", new byte[MAX_IMAGE_BYTES + 1]);
+        new MockMultipartFile("file", "a.png", "image/png", pngBytes(MAX_IMAGE_BYTES + 1));
 
     // when
     ResultActions response = edit(account, "{}", file);
 
     // then
-    error(response, 413, "IMAGE_FILE_TOO_LARGE");
-    assertThat(getUser(account.userId()).getProfileImage()).isEqualTo(DEFAULT_IMAGE);
-    verifyNoInteractions(images);
+    assertRejectedImage(account, original, response, 413, "IMAGE_FILE_TOO_LARGE");
   }
 
   @Test
@@ -823,13 +850,14 @@ class UserQaIntegrationTest extends UserQaSupport {
   void beEdge23TwoFiles() throws Exception {
     // given
     TestAccount account = createAccount();
+    useExistingImage(account);
+    User original = getUser(account.userId());
 
     // when
     ResultActions response = edit(account, "{}", png(), png());
 
     // then
-    error(response, 400, "INVALID_IMAGE_FILE");
-    verifyNoInteractions(images);
+    assertRejectedImage(account, original, response, 400, "INVALID_IMAGE_FILE");
   }
 
   @Test
@@ -839,7 +867,7 @@ class UserQaIntegrationTest extends UserQaSupport {
     String id = createPendingUser(SocialProvider.GOOGLE);
     String token = signupTokens.issue(id);
     stubImageUpload();
-    byte[] bytes = Arrays.copyOf(png().getBytes(), MAX_IMAGE_BYTES);
+    byte[] bytes = pngBytes(MAX_IMAGE_BYTES);
 
     // when
     ResultActions response =
@@ -871,11 +899,7 @@ class UserQaIntegrationTest extends UserQaSupport {
     // given
     String id = createPendingUser(SocialProvider.GOOGLE);
     String token = signupTokens.issue(id);
-    Long version =
-        jdbcTemplate.queryForObject(
-            "SELECT MIN(document_versions_id) FROM document_versions WHERE is_current = TRUE",
-            Long.class);
-    assertThat(version).isNotNull();
+    long version = currentTermsVersion();
     try {
       jdbcTemplate.update(
           "UPDATE document_versions SET is_current = FALSE WHERE document_versions_id = ?",
@@ -899,11 +923,7 @@ class UserQaIntegrationTest extends UserQaSupport {
     // given
     String id = createPendingUser(SocialProvider.GOOGLE);
     String token = signupTokens.issue(id);
-    Long version =
-        jdbcTemplate.queryForObject(
-            "SELECT MIN(document_versions_id) FROM document_versions WHERE is_current = TRUE",
-            Long.class);
-    assertThat(version).isNotNull();
+    long version = currentTermsVersion();
     java.sql.Date original =
         jdbcTemplate.queryForObject(
             "SELECT effective_date FROM document_versions WHERE document_versions_id = ?",
@@ -971,7 +991,7 @@ class UserQaIntegrationTest extends UserQaSupport {
     String id = createPendingUser(SocialProvider.GOOGLE);
     String token = signupTokens.issue(id);
     MockMultipartFile file =
-        new MockMultipartFile("file", "qa.png", "image/png", new byte[MAX_IMAGE_BYTES + 1]);
+        new MockMultipartFile("file", "qa.png", "image/png", pngBytes(MAX_IMAGE_BYTES + 1));
 
     // when
     ResultActions response = signup(token, "용량제한", file);
@@ -1232,11 +1252,7 @@ class UserQaIntegrationTest extends UserQaSupport {
     // given
     String userId = createPendingUser(SocialProvider.GOOGLE);
     String token = signupTokens.issue(userId);
-    Long version =
-        jdbcTemplate.queryForObject(
-            "SELECT MIN(document_versions_id) FROM document_versions WHERE is_current = TRUE",
-            Long.class);
-    assertThat(version).isNotNull();
+    long version = currentTermsVersion();
 
     // when
     ResultActions response;
@@ -1253,6 +1269,8 @@ class UserQaIntegrationTest extends UserQaSupport {
 
     // then
     error(response, 500, INTERNAL);
+    verify(documents)
+        .findCurrentApproved(AgreementType.TERMS_AGREED, DocumentPublicationStatus.APPROVED);
     assertPendingUnchanged(userId);
   }
 
@@ -1315,6 +1333,7 @@ class UserQaIntegrationTest extends UserQaSupport {
     emptySuccess(response);
     verify(images, never()).delete("qa-old");
     assertThat(getUser(control.userId()).getProfileImagePublicId()).isEqualTo("qa-old");
+    assertThat(getUser(account.userId()).getProfileImagePublicId()).isEqualTo("qa-new");
   }
 
   @Test
@@ -1363,8 +1382,7 @@ class UserQaIntegrationTest extends UserQaSupport {
     TestAccount account = createAccount();
     stubImageUpload();
     MockMultipartFile file =
-        new MockMultipartFile(
-            "file", "qa.png", "image/png", Arrays.copyOf(png().getBytes(), MAX_IMAGE_BYTES));
+        new MockMultipartFile("file", "qa.png", "image/png", pngBytes(MAX_IMAGE_BYTES));
 
     // when
     ResultActions response = edit(account, "{}", file);
@@ -1398,6 +1416,158 @@ class UserQaIntegrationTest extends UserQaSupport {
                 Integer.class,
                 userId))
         .isEqualTo(REQUIRED_AGREEMENTS);
+    assertDefaultSettings(userId);
     assertThat(countSessions(userId)).isOne();
+  }
+
+  private long currentTermsVersion() {
+    return Objects.requireNonNull(
+        jdbcTemplate.queryForObject(
+            "SELECT document_versions_id FROM document_versions WHERE document_type = ? "
+                + "AND is_current = TRUE AND publication_status = 'APPROVED'",
+            Long.class,
+            AgreementType.TERMS_AGREED.name()));
+  }
+
+  @Test
+  @DisplayName("BE-EDGE-21: 현행 약관을 미승인 초안으로 바꾸면 DB가 변경을 거부한다")
+  void beEdge21RejectsCurrentDraft() {
+    // given
+    long version = currentTermsVersion();
+
+    // when
+    Throwable failure;
+    try {
+      failure =
+          catchThrowable(
+              () ->
+                  jdbcTemplate.update(
+                      "UPDATE document_versions SET publication_status = 'DRAFT' "
+                          + "WHERE document_versions_id = ?",
+                      version));
+    } finally {
+      jdbcTemplate.update(
+          "UPDATE document_versions SET publication_status = 'APPROVED' "
+              + "WHERE document_versions_id = ?",
+          version);
+    }
+
+    // then
+    assertThat(failure)
+        .isInstanceOf(DataAccessException.class)
+        .hasStackTraceContaining("chk_document_versions_current_approved");
+    assertThat(currentTermsVersion()).isEqualTo(version);
+  }
+
+  @Test
+  @DisplayName("BE-07-3: 알림 설정을 변경하면 두 기기에 같은 설정과 각 기기의 등록 버전이 표시된다")
+  void be073SharesSettingsAcrossDevices() throws Exception {
+    // given
+    TestAccount account = createAccount();
+    TestAccount second = createSession(account.userId());
+    String version = registrationVersion(second, "s".repeat(22), null);
+    assertThat(version).isNotBlank();
+    assertDefaultSettings(account.userId());
+    JsonNode before = getProfile(account);
+    assertThat(before.path("notificationEnabled").booleanValue()).isTrue();
+    assertThat(before.path("pushEnabled").booleanValue()).isFalse();
+
+    // when
+    settings.updateSettings(account.userId(), false, true);
+    JsonNode firstProfile = getProfile(account);
+    JsonNode secondProfile = getProfile(second);
+
+    // then
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM notification_settings WHERE users_id = ? "
+                    + "AND todo_enabled_yn = '0' AND push_enabled_at IS NOT NULL",
+                Integer.class,
+                account.userId()))
+        .isOne();
+    for (JsonNode profile : List.of(firstProfile, secondProfile)) {
+      assertThat(profile.path("notificationEnabled").booleanValue()).isFalse();
+      assertThat(profile.path("pushEnabled").booleanValue()).isTrue();
+    }
+    assertThat(firstProfile.path("pushRegistrationVersion").isNull()).isTrue();
+    assertThat(secondProfile.path("pushRegistrationVersion").asText()).isEqualTo(version);
+  }
+
+  private void useExistingImage(TestAccount account) {
+    jdbcTemplate.update(
+        "UPDATE users SET profile_image_public_id = ?, profile_image = ? WHERE users_id = ?",
+        "qa-old",
+        "https://example.com/old.png",
+        account.userId());
+  }
+
+  private void assertRejectedImage(
+      TestAccount account, User original, ResultActions response, int status, String code)
+      throws Exception {
+    error(response, status, code);
+    assertNoProfileChanges(account, original);
+    verifyNoInteractions(images);
+  }
+
+  private byte[] pngBytes(int size) {
+    byte[] image = Base64.getDecoder().decode(PNG);
+    int end = image.length - 12;
+    int payload = size - image.length - 12;
+    ByteBuffer result = ByteBuffer.allocate(size);
+    result.put(image, 0, end);
+    result.putInt(payload);
+    result.put("qaAa".getBytes(StandardCharsets.US_ASCII));
+    result.position(result.position() + payload);
+    CRC32 checksum = new CRC32();
+    checksum.update(result.array(), end + 4, payload + 4);
+    result.putInt((int) checksum.getValue());
+    result.put(image, end, 12);
+    return result.array();
+  }
+
+  @DisplayName("BE-06-1: 이미지 변경 시 기존 닉네임을 유지한다")
+  @ParameterizedTest(name = "BE-06-1: {0}")
+  @MethodSource("imageOnlyCases")
+  void be061KeepsNicknameWhenChangingImage(String scenario, String body) throws Exception {
+    // given
+    TestAccount account = createAccount();
+    String nickname = getUser(account.userId()).getNickname();
+    stubImageUpload();
+
+    // when
+    ResultActions response = edit(account, body, png());
+
+    // then
+    emptySuccess(response);
+    User updated = getUser(account.userId());
+    assertThat(updated.getNickname()).isEqualTo(nickname);
+    assertThat(updated.getProfileImagePublicId()).isEqualTo("qa-new");
+    assertThat(getProfile(account).path("nickname").asText()).isEqualTo(nickname);
+  }
+
+  private static Stream<Arguments> imageOnlyCases() {
+    return Stream.of(
+        Arguments.of("닉네임을 생략하면 기존 이름을 유지하고 이미지만 변경한다", "{}"),
+        Arguments.of("닉네임이 null이면 기존 이름을 유지하고 이미지만 변경한다", "{\"nickname\":null}"),
+        Arguments.of("기본 이미지 복원을 끄면 새 파일을 등록한다", "{\"resetProfileImage\":false}"));
+  }
+
+  @Test
+  @DisplayName("BE-06-1: 기본 이미지 복원을 끄고 닉네임을 변경하면 기존 업로드를 유지한다")
+  void be061KeepsUploadedImageWhenResetIsFalse() throws Exception {
+    // given
+    TestAccount account = createAccount();
+    useExistingImage(account);
+
+    // when
+    ResultActions response = edit(account, "{\"nickname\":\"이름변경\",\"resetProfileImage\":false}");
+
+    // then
+    emptySuccess(response);
+    User updated = getUser(account.userId());
+    assertThat(updated.getNickname()).isEqualTo("이름변경");
+    assertThat(updated.getProfileImage()).isEqualTo("https://example.com/old.png");
+    assertThat(updated.getProfileImagePublicId()).isEqualTo("qa-old");
+    verifyNoInteractions(images);
   }
 }

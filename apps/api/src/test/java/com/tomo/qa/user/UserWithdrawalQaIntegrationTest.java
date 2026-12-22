@@ -24,39 +24,49 @@ import com.tomo.focus.service.FocusSessionOutboxClaimService;
 import com.tomo.focus.service.FocusSessionOutboxDeliveryService;
 import com.tomo.focus.service.FocusSessionOutboxRetryService;
 import com.tomo.focus.service.FocusSessionOutboxScheduler;
+import com.tomo.focus.service.FocusWithdrawalService;
 import com.tomo.integration.redis.FocusSessionRedisClient;
 import com.tomo.notification.entity.Notification;
 import com.tomo.notification.entity.NotificationType;
 import com.tomo.notification.repository.NotificationRepository;
+import com.tomo.notification.service.NotificationWithdrawalService;
 import com.tomo.retrospective.entity.FocusDistractionCode;
 import com.tomo.retrospective.entity.FocusReflection;
 import com.tomo.retrospective.entity.ReflectionDistraction;
 import com.tomo.retrospective.repository.FocusReflectionRepository;
 import com.tomo.retrospective.repository.ReflectionDistractionRepository;
+import com.tomo.retrospective.service.RetrospectiveWithdrawalService;
 import com.tomo.todo.entity.Todo;
 import com.tomo.todo.entity.TodoPriority;
 import com.tomo.todo.repository.TodoRepository;
 import com.tomo.todo.service.TodoCommandService;
+import com.tomo.todo.service.TodoWithdrawalService;
 import com.tomo.todo.service.command.CreateTodoCommand;
 import com.tomo.user.entity.SocialProvider;
 import com.tomo.user.entity.User;
 import com.tomo.user.exception.UserErrorCode;
+import com.tomo.user.service.LoginSessionService;
+import com.tomo.user.service.SocialAccountService;
 import com.tomo.user.service.UserCommandService;
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.stubbing.Answer;
+import org.mockito.stubbing.Stubber;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -72,6 +82,12 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
 
   @MockitoSpyBean private UserCommandService commands;
   @MockitoSpyBean private CategoryWithdrawalService categoryWithdrawal;
+  @MockitoSpyBean private LoginSessionService sessions;
+  @MockitoSpyBean private RetrospectiveWithdrawalService retrospectives;
+  @MockitoSpyBean private FocusWithdrawalService focusWithdrawal;
+  @MockitoSpyBean private NotificationWithdrawalService notifications;
+  @MockitoSpyBean private TodoWithdrawalService todos;
+  @MockitoSpyBean private SocialAccountService socialAccounts;
   @Autowired private FocusReflectionRepository reflections;
   @Autowired private ReflectionDistractionRepository distractions;
   @MockitoSpyBean private FocusSessionRedisClient focusRedis;
@@ -106,6 +122,7 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     assertThat(row.getProfileImagePublicId()).isNull();
     assertThat(countSessions(account.userId())).isZero();
     assertThat(countAgreements(account.userId())).isZero();
+    assertThat(countSettings(account.userId())).isZero();
     assertThat(
             jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM social_identities WHERE users_id = ?",
@@ -122,11 +139,16 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
   }
 
   private ResultActions focus(TestAccount account) throws Exception {
-    return request(
-        account,
-        post("/api/v1/focus-sessions")
-            .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"focusMinutes\":25,\"breakMinutes\":5,\"repeatCount\":1}"));
+    ResultActions result =
+        request(
+            account,
+            post("/api/v1/focus-sessions")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"focusMinutes\":25,\"breakMinutes\":5,\"repeatCount\":1}"));
+    if (result.andReturn().getResponse().getStatus() == 200) {
+      trackFocusSession(success(result).at("/data/sessionId").asText(""));
+    }
+    return result;
   }
 
   private void processFocusOutbox() {
@@ -411,7 +433,7 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
 
   @Test
   @DisplayName("BE-WD-09: 탈퇴하면 본인 할 일과 알림만 삭제하고 다른 회원 기록은 보존한다")
-  void beWd09OwnedData() throws Exception {
+  void beWd09DeletesOnlyWithdrawnUserData() throws Exception {
     // given
     TestAccount account = createAccount();
     stubSocialIdentity("qa-" + account.userId());
@@ -433,12 +455,6 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     assertThat(notificationRepository.existsById(control)).isTrue();
     assertThat(
             jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM notification_settings WHERE users_id = ?",
-                Integer.class,
-                account.userId()))
-        .isZero();
-    assertThat(
-            jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM category WHERE users_id = ?",
                 Integer.class,
                 account.userId()))
@@ -454,6 +470,8 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     stubSocialIdentity("qa-" + account.userId());
     TestAccount otherDevice = createSession(account.userId());
     TestAccount otherAccount = createAccount();
+    String control = redis.opsForValue().get(redisKey(otherAccount));
+    assertThat(control).isNotBlank();
 
     // when
     ResultActions response = withdraw(account);
@@ -464,7 +482,10 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     assertTokensBlocked(account);
     assertTokensBlocked(otherDevice);
     assertRetained(otherAccount);
-    assertThat(redis.opsForValue().get(redisKey(otherDevice))).isEqualTo("__REVOKED__");
+    assertRefreshRevoked(account);
+    assertRefreshRevoked(otherDevice);
+    assertThat(redis.opsForValue().get(redisKey(otherAccount))).isEqualTo(control);
+    success(refresh(otherAccount.refreshToken()));
   }
 
   @Test
@@ -505,32 +526,8 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
   }
 
   @Test
-  @DisplayName("BE-WD-12: DB 삭제 실패 시 기록을 복구하고 새 인가 코드로 탈퇴할 수 있다")
-  void beWd12RetryWithNewCode() throws Exception {
-    // given
-    TestAccount account = createAccount();
-    stubSocialIdentity("qa-" + account.userId());
-    Todo todo = createTodo(account, null);
-    doThrow(new IllegalStateException("QA"))
-        .doCallRealMethod()
-        .when(AopTestUtils.<UserCommandService>getUltimateTargetObject(commands))
-        .completeWithdrawal(account.userId());
-
-    // when
-    ResultActions response = withdraw(account);
-
-    // then
-    error(response, 500, INTERNAL);
-    verify(oauth).postFormWithoutResponseBody(anyString(), any());
-    assertRetained(account);
-    assertThat(todoRepository.existsById(todo.getId())).isTrue();
-    emptySuccess(submit(account, googleBody("fresh", PKCE)));
-    assertDeleted(account);
-  }
-
-  @Test
   @DisplayName("BE-WD-13: Redis에 토큰이 남아도 탈퇴한 회원의 재발급은 차단된다")
-  void beWd13RemainingRefresh() throws Exception {
+  void beWd13RejectsRemainingRefreshAfterWithdrawal() throws Exception {
     // given
     TestAccount account = createAccount();
     stubSocialIdentity("qa-" + account.userId());
@@ -550,7 +547,7 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     assertThat(redis.opsForValue().get(redisKey(account))).isEqualTo(before);
     assertTokensBlocked(account);
     assertTokensBlocked(secondDevice);
-    assertThat(redis.opsForValue().get(redisKey(secondDevice))).isEqualTo("__REVOKED__");
+    assertRefreshRevoked(secondDevice);
   }
 
   @Test
@@ -579,13 +576,7 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     emptySuccess(response);
     assertDeleted(account);
     assertThat(pendingCleanup).isTrue();
-    assertThat(redis.hasKey(key)).isFalse();
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM focus_session_outbox WHERE session_id = ?",
-                Integer.class,
-                id))
-        .isZero();
+    assertFocusCleanup(id);
   }
 
   @Test
@@ -646,7 +637,11 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     TestAccount account = createAccount();
     stubSocialIdentity("qa-" + account.userId());
     String nickname = getUser(account.userId()).getNickname();
+    StudyHistory history = createStudyHistory(account);
+    long notice = seedSystem(account, now(), now().plusDays(1));
+    assertHistory(history, 1);
     emptySuccess(withdraw(account));
+    processFocusOutbox();
     assertDeleted(account);
 
     // when
@@ -659,6 +654,20 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     success(signup(responseBody.path("signupToken").asText(), nickname));
     assertThat(countAgreements(id)).isEqualTo(REQUIRED_AGREEMENTS);
     assertThat(getUser(id).getNickname()).isEqualTo(nickname);
+    assertHistory(history, 0);
+    assertFocusCleanup(history.sessionId());
+    assertThat(notificationRepository.existsById(notice)).isFalse();
+    assertDefaultSettings(id);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT (SELECT COUNT(*) FROM todos WHERE users_id = ?) + "
+                    + "(SELECT COUNT(*) FROM focus_sessions WHERE users_id = ?) + "
+                    + "(SELECT COUNT(*) FROM notifications WHERE users_id = ?)",
+                Integer.class,
+                id,
+                id,
+                id))
+        .isZero();
     assertTokensBlocked(account);
   }
 
@@ -710,6 +719,7 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     TestAccount account = createAccount();
     stubSocialIdentity("qa-" + account.userId());
     TestAccount otherAccount = createAccount();
+    clock.set(clock.instant().plusSeconds(1));
 
     // when
     List<ResultActions> results =
@@ -724,6 +734,11 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
         INVALID_REFRESH,
         "TOKEN_REFRESH_FORBIDDEN",
         "SESSION_STATE_CONFLICT");
+    if (results.get(1).andReturn().getResponse().getStatus() == 200) {
+      TestAccount issued = rotatedAccount(account, success(results.get(1)).path("data"));
+      assertTokensBlocked(issued);
+    }
+    assertRefreshRevoked(account);
   }
 
   @Test
@@ -741,6 +756,11 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     // then
     assertWithdrawalRace(
         results, account, otherAccount, INVALID_ACCESS, "FOCUS_SESSION_CREATE_FORBIDDEN", null);
+    if (results.get(1).andReturn().getResponse().getStatus() == 200) {
+      String sessionId = success(results.get(1)).at("/data/sessionId").asText("");
+      processFocusOutbox();
+      assertFocusCleanup(sessionId);
+    }
   }
 
   @Test
@@ -1023,66 +1043,155 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     assertRetained(control);
   }
 
-  @Test
-  @DisplayName("BE-WD-12: 연관 기록 삭제 실패 시 전체 기록을 복원하고 새 인증으로 탈퇴한다")
-  void beWd12RelatedRollback() throws Exception {
-    // given
-    TestAccount account = createAccount();
-    stubSocialIdentity("qa-" + account.userId());
-    StudyHistory history = createStudyHistory(account);
-    doThrow(new IllegalStateException("QA"))
-        .doCallRealMethod()
-        .when(AopTestUtils.<CategoryWithdrawalService>getUltimateTargetObject(categoryWithdrawal))
-        .deleteAllByUserId(account.userId());
-
-    // when
-    ResultActions response = withdraw(account);
-
-    // then
-    error(response, 500, INTERNAL);
-    assertRetained(account);
-    assertHistory(history, 1);
-    verify(oauth).postFormWithoutResponseBody(anyString(), any());
-    emptySuccess(submit(account, googleBody("new-code", PKCE)));
-    processFocusOutbox();
-    assertDeleted(account);
-    assertHistory(history, 0);
+  private enum FailureStep {
+    PREPARE,
+    SESSIONS,
+    FOCUS_IDS,
+    REFLECTIONS,
+    FOCUS,
+    NOTIFICATIONS,
+    TODOS,
+    CATEGORIES,
+    SOCIAL,
+    COMPLETE,
+    COMMIT
   }
 
-  @Test
-  @DisplayName("BE-WD-12: 최종 커밋 실패 시 전체 기록을 복원하고 새 인증으로 탈퇴한다")
-  void beWd12CommitRollback() throws Exception {
+  private static Stream<Arguments> withdrawalFailures() {
+    return Stream.of(
+        Arguments.of("회원 잠금 및 본인 재검증", FailureStep.PREPARE),
+        Arguments.of("로그인 세션 삭제", FailureStep.SESSIONS),
+        Arguments.of("집중 세션 목록 조회", FailureStep.FOCUS_IDS),
+        Arguments.of("회고와 방해 요소 삭제", FailureStep.REFLECTIONS),
+        Arguments.of("집중 기록 삭제", FailureStep.FOCUS),
+        Arguments.of("알림과 수신 설정 삭제", FailureStep.NOTIFICATIONS),
+        Arguments.of("할 일 삭제", FailureStep.TODOS),
+        Arguments.of("카테고리 삭제", FailureStep.CATEGORIES),
+        Arguments.of("소셜 연결 삭제", FailureStep.SOCIAL),
+        Arguments.of("동의 삭제 및 회원 상태 변경", FailureStep.COMPLETE),
+        Arguments.of("최종 커밋", FailureStep.COMMIT));
+  }
+
+  @DisplayName("BE-WD-12: 탈퇴 단계별 DB 실패를 복구하고 새 인가 코드로 재시도한다")
+  @ParameterizedTest(name = "BE-WD-12: {0} 실패 시 전체 기록을 복원하고 재인증 후 탈퇴한다")
+  @MethodSource("withdrawalFailures")
+  void beWd12RollsBackWithdrawalAndRetries(String scenario, FailureStep step) throws Exception {
     // given
     TestAccount account = createAccount();
-    stubSocialIdentity("qa-" + account.userId());
+    TestAccount control = createAccount();
+    String userId = account.userId();
+    stubSocialIdentity("qa-" + userId);
+    jdbcTemplate.update(
+        "UPDATE users SET profile_image_public_id = ?, profile_image = ? WHERE users_id = ?",
+        "qa-rollback",
+        "https://example.com/rollback.png",
+        userId);
+    User original = getUser(userId);
     StudyHistory history = createStudyHistory(account);
-    doAnswer(
-            call -> {
-              TransactionSynchronizationManager.registerSynchronization(
-                  new TransactionSynchronization() {
-                    @Override
-                    public void beforeCommit(boolean readOnly) {
-                      throw new IllegalStateException("QA");
-                    }
-                  });
-              return call.callRealMethod();
-            })
-        .doCallRealMethod()
-        .when(AopTestUtils.<UserCommandService>getUltimateTargetObject(commands))
-        .completeWithdrawal(account.userId());
+    long notice = seedSystem(account, now(), now().plusDays(1));
+    String hash = redis.opsForValue().get(redisKey(account));
+    assertThat(hash).isNotBlank();
+    assertHistory(history, 1);
+    int categories = countCategories(userId);
+    assertThat(categories).isPositive();
+    AtomicBoolean injected = failWithdrawalOnce(step, account, history);
 
     // when
     ResultActions response = withdraw(account);
 
     // then
+    assertThat(injected.get()).isTrue();
     error(response, 500, INTERNAL);
-    assertRetained(account);
-    assertHistory(history, 1);
     verify(oauth).postFormWithoutResponseBody(anyString(), any());
+    verify(images, never()).delete("qa-rollback");
+    assertRetained(account);
+    assertNoProfileChanges(account, original);
+    assertDefaultSettings(userId);
+    assertThat(countCategories(userId)).isEqualTo(categories);
+    assertThat(notificationRepository.existsById(notice)).isTrue();
+    assertThat(redis.opsForValue().get(redisKey(account))).isEqualTo(hash);
+    assertThat(
+            socialIdentityRepository
+                .findByProviderAndProviderSubject(SocialProvider.GOOGLE, "qa-" + userId)
+                .orElseThrow()
+                .getUserId())
+        .isEqualTo(userId);
+    processFocusOutbox();
+    assertHistory(history, 1);
+    assertRetained(control);
     emptySuccess(submit(account, googleBody("new-code", PKCE)));
     processFocusOutbox();
     assertDeleted(account);
     assertHistory(history, 0);
+    assertFocusCleanup(history.sessionId());
+    assertThat(notificationRepository.existsById(notice)).isFalse();
+    assertThat(countCategories(userId)).isZero();
+    assertRefreshRevoked(account);
+    verify(images).delete("qa-rollback");
+    assertRetained(control);
+  }
+
+  private int countCategories(String userId) {
+    return Objects.requireNonNull(
+        jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM category WHERE users_id = ?", Integer.class, userId));
+  }
+
+  private static <T> T target(T service) {
+    return AopTestUtils.getUltimateTargetObject(service);
+  }
+
+  private AtomicBoolean failWithdrawalOnce(
+      FailureStep step, TestAccount account, StudyHistory history) {
+    AtomicBoolean injected = new AtomicBoolean();
+    String id = account.userId();
+    Answer<Object> failure =
+        call -> {
+          Object result = call.callRealMethod();
+          if (step != FailureStep.COMMIT) {
+            injected.set(true);
+            throw new IllegalStateException("QA " + step);
+          }
+          TransactionSynchronizationManager.registerSynchronization(
+              new TransactionSynchronization() {
+                @Override
+                public void beforeCommit(boolean readOnly) {
+                  injected.set(true);
+                  throw new IllegalStateException("QA");
+                }
+              });
+          return result;
+        };
+    Stubber once = doAnswer(failure).doCallRealMethod();
+    switch (step) {
+      case PREPARE -> once.when(target(commands)).prepareWithdrawal(eq(id), any());
+      case SESSIONS ->
+          once.when(target(sessions)).invalidateAllForWithdrawal(id, account.sessionId());
+      case FOCUS_IDS -> once.when(target(focusWithdrawal)).findSessionIdsForWithdrawal(id);
+      case REFLECTIONS ->
+          once.when(target(retrospectives)).deleteBySessionIds(List.of(history.sessionId()));
+      case FOCUS -> once.when(target(focusWithdrawal)).deleteAllByUserId(id);
+      case NOTIFICATIONS -> once.when(target(notifications)).deleteAllByUserId(id);
+      case TODOS -> once.when(target(todos)).deleteAllByUserId(id);
+      case CATEGORIES -> once.when(target(categoryWithdrawal)).deleteAllByUserId(id);
+      case SOCIAL -> once.when(target(socialAccounts)).removeForWithdrawal(id);
+      case COMPLETE, COMMIT -> once.when(target(commands)).completeWithdrawal(id);
+    }
+    return injected;
+  }
+
+  private void assertFocusCleanup(String sessionId) {
+    assertThat(sessionId).isNotBlank();
+    assertThat(redis.hasKey("focus:session:{" + sessionId + "}")).isFalse();
+    assertThat(redis.opsForZSet().score("focus:recovery:deadlines", sessionId)).isNull();
+    assertThat(redis.opsForZSet().score("focus:disconnect:deadlines", sessionId)).isNull();
+    assertThat(redis.opsForValue().get("focus:session:version:{" + sessionId + "}")).isNotBlank();
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM focus_session_outbox WHERE session_id = ?",
+                Integer.class,
+                sessionId))
+        .isZero();
   }
 
   @Test
@@ -1189,7 +1298,7 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
       default -> throw new AssertionError("예상하지 않은 일시정지 결과");
     }
     assertDeleted(account);
-    assertThat(redis.hasKey("focus:session:{" + sessionId + "}")).isFalse();
+    assertFocusCleanup(sessionId);
     assertThat(
             jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM focus_sessions WHERE session_id = ?",
@@ -1213,5 +1322,31 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     error(response, 401, INVALID_ACCESS);
     verifyNoInteractions(oauth);
     assertThat(getUser(account.userId()).getAccountStatus().name()).isEqualTo("ACTIVE");
+  }
+
+  @Test
+  @DisplayName("BE-WD-17: 탈퇴 후 늦게 도착한 집중 동기화 이벤트로 세션이 복원되지 않는다")
+  void beWd17RejectsDelayedFocusEvent() throws Exception {
+    // given
+    TestAccount account = createAccount();
+    stubSocialIdentity("qa-" + account.userId());
+    String sessionId = success(focus(account)).at("/data/sessionId").asText();
+    processFocusOutbox();
+    String versionKey = "focus:session:version:{" + sessionId + "}";
+    String previous = Objects.requireNonNull(redis.opsForValue().get(versionKey));
+    long lastSeen = clock.millis();
+    emptySuccess(withdraw(account));
+    processFocusOutbox();
+    String deleted = Objects.requireNonNull(redis.opsForValue().get(versionKey));
+    assertThat(Long.parseLong(deleted)).isGreaterThan(Long.parseLong(previous));
+
+    // when
+    boolean applied = focusRedis.syncSession(sessionId, account.userId(), lastSeen, previous);
+
+    // then
+    assertThat(applied).isFalse();
+    assertThat(redis.opsForValue().get(versionKey)).isEqualTo(deleted);
+    assertFocusCleanup(sessionId);
+    assertDeleted(account);
   }
 }

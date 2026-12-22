@@ -161,6 +161,8 @@ abstract class UserQaSupport {
 
   private final Set<Long> createdSessionIds = new HashSet<>();
 
+  private final Set<String> createdFocusSessionIds = new HashSet<>();
+
   @DynamicPropertySource
   static void redisProperties(DynamicPropertyRegistry registry) {
     registry.add("spring.data.redis.host", REDIS::getHost);
@@ -182,16 +184,9 @@ abstract class UserQaSupport {
               userId));
       jdbcTemplate.update("DELETE FROM notifications WHERE users_id = ?", userId);
       jdbcTemplate.update("DELETE FROM notification_settings WHERE users_id = ?", userId);
-      List<String> sessionIds =
+      createdFocusSessionIds.addAll(
           jdbcTemplate.queryForList(
-              "SELECT session_id FROM focus_sessions WHERE users_id = ?", String.class, userId);
-      for (String sessionId : sessionIds) {
-        redis.delete(
-            List.of(
-                "focus:session:{" + sessionId + "}", "focus:session:version:{" + sessionId + "}"));
-        redis.opsForZSet().remove("focus:recovery:deadlines", sessionId);
-        redis.opsForZSet().remove("focus:disconnect:deadlines", sessionId);
-      }
+              "SELECT session_id FROM focus_sessions WHERE users_id = ?", String.class, userId));
       jdbcTemplate.update(
           "DELETE FROM reflection_distractions WHERE focus_reflections_id IN "
               + "(SELECT fr.focus_reflections_id FROM focus_reflections fr "
@@ -199,10 +194,6 @@ abstract class UserQaSupport {
           userId);
       jdbcTemplate.update(
           "DELETE FROM focus_reflections WHERE session_id IN "
-              + "(SELECT session_id FROM focus_sessions WHERE users_id = ?)",
-          userId);
-      jdbcTemplate.update(
-          "DELETE FROM focus_session_outbox WHERE session_id IN "
               + "(SELECT session_id FROM focus_sessions WHERE users_id = ?)",
           userId);
       jdbcTemplate.update(
@@ -223,6 +214,15 @@ abstract class UserQaSupport {
       jdbcTemplate.update("DELETE FROM user_agreement WHERE users_id = ?", userId);
       jdbcTemplate.update("DELETE FROM users WHERE users_id = ?", userId);
     }
+    for (String sessionId : createdFocusSessionIds) {
+      jdbcTemplate.update("DELETE FROM focus_session_outbox WHERE session_id = ?", sessionId);
+      redis.delete(
+          List.of(
+              "focus:session:{" + sessionId + "}", "focus:session:version:{" + sessionId + "}"));
+      redis.opsForZSet().remove("focus:recovery:deadlines", sessionId);
+      redis.opsForZSet().remove("focus:disconnect:deadlines", sessionId);
+    }
+    createdFocusSessionIds.clear();
     for (Long sessionId : createdSessionIds) {
       String key = REFRESH_KEY_PREFIX + sessionId;
       redis.delete(List.of(key, key + ":history"));
@@ -354,8 +354,12 @@ abstract class UserQaSupport {
   }
 
   void assertPendingUnchanged(String id) {
-    assertThat(getUser(id).getAccountStatus().name()).isEqualTo("PENDING");
-    assertThat(getUser(id).getNickname()).isNull();
+    User pending = getUser(id);
+    assertThat(pending.getAccountStatus().name()).isEqualTo("PENDING");
+    assertThat(pending.getNickname()).isNull();
+    assertThat(pending.getProfileImage()).isNull();
+    assertThat(pending.getProfileImagePublicId()).isNull();
+    assertThat(countSettings(id)).isZero();
     assertThat(countAgreements(id)).isZero();
     assertThat(countSessions(id)).isZero();
   }
@@ -502,5 +506,44 @@ abstract class UserQaSupport {
     assertThat(after.getNickname()).isEqualTo(before.getNickname());
     assertThat(after.getProfileImage()).isEqualTo(before.getProfileImage());
     assertThat(after.getProfileImagePublicId()).isEqualTo(before.getProfileImagePublicId());
+  }
+
+  void trackFocusSession(String sessionId) {
+    assertThat(sessionId).isNotBlank();
+    createdFocusSessionIds.add(sessionId);
+  }
+
+  int countSettings(String userId) {
+    return Objects.requireNonNull(
+        jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM notification_settings WHERE users_id = ?",
+            Integer.class,
+            userId));
+  }
+
+  void assertDefaultSettings(String userId) {
+    assertThat(countSettings(userId)).isOne();
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM notification_settings WHERE users_id = ? "
+                    + "AND todo_enabled_yn = '1' AND push_enabled_at IS NULL",
+                Integer.class,
+                userId))
+        .isOne();
+  }
+
+  void assertRefreshRevoked(TestAccount account) {
+    assertThat(redis.opsForValue().get(redisKey(account))).isEqualTo("__REVOKED__");
+  }
+
+  TestAccount rotatedAccount(TestAccount account, JsonNode data) {
+    String access = data.path("accessToken").asText("");
+    String refreshToken = data.path("refreshToken").asText("");
+    assertThat(access).isNotBlank().isNotEqualTo(account.accessToken());
+    assertThat(refreshToken).isNotBlank().isNotEqualTo(account.refreshToken());
+    assertThat(accessTokenProvider.verify(access).userId()).isEqualTo(account.userId());
+    assertThat(accessTokenProvider.verify(access).loginSessionId()).isEqualTo(account.sessionId());
+    assertThat(refreshTokens.extractSessionId(refreshToken)).isEqualTo(account.sessionId());
+    return new TestAccount(account.userId(), account.sessionId(), access, refreshToken);
   }
 }
