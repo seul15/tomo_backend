@@ -303,12 +303,24 @@ abstract class UserQaSupport {
   }
 
   JsonNode getProfile(TestAccount account) throws Exception {
-    JsonNode responseBody = success(request(account, get(PROFILE))).path("data");
+    JsonNode response = success(request(account, get(PROFILE)));
+    assertProfilePrivacy(response, account);
+    JsonNode responseBody = response.path("data");
     assertThat(responseBody.path("notificationEnabled").isBoolean()).isTrue();
     assertThat(responseBody.path("pushEnabled").isBoolean()).isTrue();
     JsonNode version = responseBody.path("pushRegistrationVersion");
     assertThat(version.isNull() || version.isTextual()).isTrue();
     return responseBody;
+  }
+
+  private static void assertProfilePrivacy(JsonNode response, TestAccount account) {
+    for (String field : List.of("userId", "accessToken", "refreshToken", "signupToken")) {
+      assertThat(response.findValues(field).isEmpty()).as("프로필 응답의 %s 필드 미노출", field).isTrue();
+    }
+    String json = response.toString();
+    assertThat(json.contains(account.userId())).as("회원 ID 미노출").isFalse();
+    assertThat(json.contains(account.accessToken())).as("Access Token 미노출").isFalse();
+    assertThat(json.contains(account.refreshToken())).as("Refresh Token 미노출").isFalse();
   }
 
   ResultActions register(TestAccount account, String fid, String version) throws Exception {

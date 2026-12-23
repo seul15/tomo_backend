@@ -679,16 +679,25 @@ class AuthQaIntegrationTest extends UserQaSupport {
   void be022NoCodeGoogle() throws Exception {
     // given
     TestAccount account = createAccount();
+    List<ObjectNode> requests =
+        List.of(
+            objectMapper.createObjectNode().put("codeVerifier", PKCE),
+            objectMapper.createObjectNode().put("authorizationCode", "qa"),
+            objectMapper.createObjectNode());
 
-    // when
-    ResultActions response =
-        mockMvc.perform(
-            post(AUTH + "google").contentType(MediaType.APPLICATION_JSON).content("{}"));
+    for (ObjectNode body : requests) {
+      // when
+      ResultActions response =
+          mockMvc.perform(
+              post(AUTH + "google")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(body.toString()));
 
-    // then
-    error(response, 400, INVALID);
-    verifyNoInteractions(oauth);
-    assertOneActiveSession(account);
+      // then
+      error(response, 400, INVALID);
+      verifyNoInteractions(oauth);
+      assertOneActiveSession(account);
+    }
   }
 
   @Test

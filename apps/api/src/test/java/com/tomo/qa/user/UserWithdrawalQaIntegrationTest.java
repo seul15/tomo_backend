@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.tomo.category.service.CategoryWithdrawalService;
 import com.tomo.common.auth.exception.AuthErrorCode;
 import com.tomo.common.exception.BusinessException;
@@ -108,9 +109,9 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     return submit(account, googleBody("withdraw", PKCE));
   }
 
-  private String googleBody(String code, String verifier) {
-    return objectMapper
-        .createObjectNode()
+  private static String googleBody(String code, String verifier) {
+    return JsonNodeFactory.instance
+        .objectNode()
         .put("authorizationCode", code)
         .put("codeVerifier", verifier)
         .toString();
@@ -232,48 +233,58 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
   @DisplayName("BE-WD-03: 인가 코드나 검증값이 잘못되면 탈퇴를 거부한다")
   @ParameterizedTest(name = "BE-WD-03: {0}")
   @MethodSource("badWithdrawalCases")
-  void beWd03RejectsInvalidWithdrawal(String scenario, String body) throws Exception {
-    // given
-    TestAccount account = createAccount();
+  void beWd03RejectsInvalidWithdrawal(String scenario, List<String> bodies) throws Exception {
+    for (String body : bodies) {
+      // given
+      TestAccount account = createAccount();
 
-    // when
-    ResultActions response = submit(account, body);
+      // when
+      ResultActions response = submit(account, body);
 
-    // then
-    error(response, 400, INVALID);
-    verifyNoInteractions(oauth);
-    assertRetained(account);
+      // then
+      error(response, 400, INVALID);
+      verifyNoInteractions(oauth);
+      assertRetained(account);
+    }
   }
 
   private static Stream<Arguments> badWithdrawalCases() {
     return Stream.of(
-        Arguments.of("인가 코드 누락 시 외부 인증을 요청하지 않는다", "{}"),
-        Arguments.of("인가 코드 공백 시 외부 인증을 요청하지 않는다", "{\"authorizationCode\": \" \"}"),
-        Arguments.of("인가 코드 타입 오류 시 외부 인증을 요청하지 않는다", "{\"authorizationCode\": 1}"),
-        Arguments.of("인가 코드 빈 값 시 외부 인증을 요청하지 않는다", "{\"authorizationCode\": null}"),
-        Arguments.of("구글 인증 검증값 누락 시 탈퇴를 거부한다", "{\"authorizationCode\": \"code\"}"),
         Arguments.of(
-            "구글 인증 검증값 타입 오류 시 탈퇴를 거부한다", "{\"authorizationCode\": \"code\", \"codeVerifier\": 1}"),
+            "인가 코드 누락 시 외부 인증을 요청하지 않는다",
+            List.of("{\"codeVerifier\":\"%s\"}".formatted(PKCE), "{}")),
+        Arguments.of("인가 코드 공백 시 외부 인증을 요청하지 않는다", invalidCodes("\" \"")),
+        Arguments.of("인가 코드 타입 오류 시 외부 인증을 요청하지 않는다", invalidCodes("1")),
+        Arguments.of("인가 코드 빈 값 시 외부 인증을 요청하지 않는다", invalidCodes("null", "\"\"")),
+        Arguments.of("구글 인증 검증값 누락 시 탈퇴를 거부한다", List.of("{\"authorizationCode\":\"code\"}")),
         Arguments.of(
-            "구글 인증 검증값 42자 입력 시 탈퇴를 거부한다",
-            "{\"authorizationCode\": \"code\", \"codeVerifier\": \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}"),
-        Arguments.of(
-            "구글 인증 검증값 129자 입력 시 탈퇴를 거부한다",
-            "{\"authorizationCode\": \"code\", \"codeVerifier\": \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}"),
-        Arguments.of(
-            "구글 인증 검증값 허용 문자 위반 시 탈퇴를 거부한다",
-            "{\"authorizationCode\": \"code\", \"codeVerifier\": \"!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\"}"));
+            "구글 인증 검증값 타입 오류 시 탈퇴를 거부한다",
+            List.of("{\"authorizationCode\":\"code\",\"codeVerifier\":1}")),
+        Arguments.of("구글 인증 검증값 42자 입력 시 탈퇴를 거부한다", List.of(googleBody("code", "A".repeat(42)))),
+        Arguments.of("구글 인증 검증값 129자 입력 시 탈퇴를 거부한다", List.of(googleBody("code", "A".repeat(129)))),
+        Arguments.of("구글 인증 검증값 허용 문자 위반 시 탈퇴를 거부한다", List.of(googleBody("code", "!".repeat(43)))));
   }
 
-  @Test
-  @DisplayName("BE-WD-03: 구글 검증값 43자는 본인 확인 후 탈퇴할 수 있다")
-  void beWd03AcceptsMinimumVerifier() throws Exception {
+  private static List<String> invalidCodes(String... values) {
+    return Stream.of(values)
+        .flatMap(
+            value ->
+                Stream.of(
+                    "{\"authorizationCode\":%s,\"codeVerifier\":\"%s\"}".formatted(value, PKCE),
+                    "{\"authorizationCode\":%s}".formatted(value)))
+        .toList();
+  }
+
+  @DisplayName("BE-WD-03: 구글 인증 검증값의 길이 경계에서 본인 확인 후 탈퇴할 수 있다")
+  @ParameterizedTest(name = "BE-WD-03: {0}")
+  @MethodSource("validVerifierCases")
+  void beWd03AcceptsValidVerifier(String scenario, int length) throws Exception {
     // given
     TestAccount account = createAccount();
     stubSocialIdentity("qa-" + account.userId());
 
     // when
-    ResultActions response = submit(account, googleBody("code", "A".repeat(43)));
+    ResultActions response = submit(account, googleBody("code", "A".repeat(length)));
 
     // then
     emptySuccess(response);
@@ -281,20 +292,10 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     assertDeleted(account);
   }
 
-  @Test
-  @DisplayName("BE-WD-03: 구글 검증값 128자는 본인 확인 후 탈퇴할 수 있다")
-  void beWd03AcceptsMaximumVerifier() throws Exception {
-    // given
-    TestAccount account = createAccount();
-    stubSocialIdentity("qa-" + account.userId());
-
-    // when
-    ResultActions response = submit(account, googleBody("code", "A".repeat(128)));
-
-    // then
-    emptySuccess(response);
-    verify(oauth).postForm(anyString(), any());
-    assertDeleted(account);
+  private static Stream<Arguments> validVerifierCases() {
+    return Stream.of(
+        Arguments.of("구글 검증값 43자는 본인 확인 후 탈퇴할 수 있다", 43),
+        Arguments.of("구글 검증값 128자는 본인 확인 후 탈퇴할 수 있다", 128));
   }
 
   @Test

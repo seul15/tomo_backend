@@ -353,11 +353,6 @@ class UserQaIntegrationTest extends UserQaSupport {
     // then
     assertThat(responseBody.path("pushRegistrationVersion").asText()).isEqualTo(version);
     assertThat(getProfile(otherDevice).path("pushRegistrationVersion").isNull()).isTrue();
-    assertThat(
-            responseBody.has("userId")
-                || responseBody.has("accessToken")
-                || responseBody.has("refreshToken"))
-        .isFalse();
   }
 
   private void assertNicknameAvailability(ResultActions response, boolean expected)
