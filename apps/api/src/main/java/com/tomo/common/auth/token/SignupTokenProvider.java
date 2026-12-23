@@ -78,12 +78,9 @@ public final class SignupTokenProvider {
       throw new BusinessException(AuthErrorCode.INVALID_SIGNUP_TOKEN);
     }
     try {
+      Date now = Date.from(clock.instant());
       Jws<Claims> parsed =
-          Jwts.parser()
-              .verifyWith(signingKey)
-              .clock(() -> Date.from(clock.instant()))
-              .build()
-              .parseSignedClaims(token);
+          Jwts.parser().verifyWith(signingKey).clock(() -> now).build().parseSignedClaims(token);
       Claims claims = parsed.getPayload();
       if (!"HS256".equals(parsed.getHeader().getAlgorithm())
           || !SIGNUP.equals(claims.get(TOKEN_TYPE))
@@ -91,7 +88,8 @@ public final class SignupTokenProvider {
           || claims.getSubject().isBlank()
           || claims.getIssuedAt() == null
           || claims.getExpiration() == null
-          || claims.getIssuedAt().after(Date.from(clock.instant()))) {
+          || !claims.getExpiration().after(now)
+          || claims.getIssuedAt().after(now)) {
         throw new BusinessException(AuthErrorCode.INVALID_SIGNUP_TOKEN);
       }
       return claims.getSubject();
