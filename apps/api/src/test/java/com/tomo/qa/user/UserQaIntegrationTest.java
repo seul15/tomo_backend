@@ -360,6 +360,13 @@ class UserQaIntegrationTest extends UserQaSupport {
         .isFalse();
   }
 
+  private void assertNicknameAvailability(ResultActions response, boolean expected)
+      throws Exception {
+    JsonNode availability = success(response).at("/data/isAvailable");
+    assertThat(availability.isBoolean()).isTrue();
+    assertThat(availability.booleanValue()).isEqualTo(expected);
+  }
+
   private ResultActions checkNickname(TestAccount account, String name) throws Exception {
     return request(account, get(AUTH + "nickname").param("nickname", name));
   }
@@ -372,12 +379,12 @@ class UserQaIntegrationTest extends UserQaSupport {
     String name = getUser(account.userId()).getNickname();
 
     // when
-    JsonNode current = success(checkNickname(account, name));
-    JsonNode unused = success(checkNickname(account, "새로운이름"));
+    ResultActions current = checkNickname(account, name);
+    ResultActions unused = checkNickname(account, "새로운이름");
 
     // then
-    assertThat(current.at("/data/isAvailable").asBoolean()).isTrue();
-    assertThat(unused.at("/data/isAvailable").asBoolean()).isTrue();
+    assertNicknameAvailability(current, true);
+    assertNicknameAvailability(unused, true);
     assertThat(getUser(account.userId()).getNickname()).isEqualTo(name);
   }
 
@@ -390,11 +397,10 @@ class UserQaIntegrationTest extends UserQaSupport {
         getUser(createAccount().userId()).getNickname().toUpperCase(java.util.Locale.ROOT);
 
     // when
-    JsonNode availability = success(checkNickname(account, name)).at("/data/isAvailable");
+    ResultActions response = checkNickname(account, name);
 
     // then
-    assertThat(availability.isBoolean()).isTrue();
-    assertThat(availability.booleanValue()).isFalse();
+    assertNicknameAvailability(response, false);
   }
 
   @DisplayName("BE-34-2: 닉네임 형식이 올바르지 않으면 조회를 거부한다")
@@ -1138,7 +1144,7 @@ class UserQaIntegrationTest extends UserQaSupport {
                 .header("Authorization", "Bearer " + token));
 
     // then
-    assertThat(success(response).at("/data/isAvailable").asBoolean()).isTrue();
+    assertNicknameAvailability(response, true);
     assertPendingUnchanged(userId);
   }
 
@@ -1158,8 +1164,8 @@ class UserQaIntegrationTest extends UserQaSupport {
     ResultActions folded = checkNickname(account, "tomo123");
 
     // then
-    assertThat(success(original).at("/data/isAvailable").asBoolean(true)).isFalse();
-    assertThat(success(folded).at("/data/isAvailable").asBoolean(true)).isFalse();
+    assertNicknameAvailability(original, false);
+    assertNicknameAvailability(folded, false);
   }
 
   @Test

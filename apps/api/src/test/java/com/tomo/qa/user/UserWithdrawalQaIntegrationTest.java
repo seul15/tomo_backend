@@ -157,6 +157,12 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     new FocusSessionOutboxScheduler(claims, delivery, retry).processOutbox();
   }
 
+  private void processFocusOutboxAfterRace() {
+    // 경합으로 생성된 동기화와 삭제 이벤트가 서로 다른 배치에 포함되는 경우까지 처리한다.
+    processFocusOutbox();
+    processFocusOutbox();
+  }
+
   private long seedSystem(TestAccount account, LocalDateTime createdAt, LocalDateTime expiresAt) {
     return notificationRepository
         .saveAndFlush(
@@ -729,7 +735,16 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     List<ResultActions> results =
         runConcurrently(() -> withdraw(account), () -> refresh(account.refreshToken()));
     CommitRequests requests =
-        aroundWithdrawalCommit(ordered, () -> refresh(ordered.refreshToken()));
+        aroundWithdrawalCommit(
+            ordered,
+            () -> refresh(ordered.refreshToken()),
+            data -> {
+              String rotated = data.path("refreshToken").asText("");
+              assertThat(rotated).isNotBlank().isNotEqualTo(ordered.refreshToken());
+              ResultActions result = refresh(rotated);
+              error(refresh(ordered.refreshToken()), 401, INVALID_REFRESH);
+              return result;
+            });
     processFocusOutbox();
 
     // then
@@ -740,7 +755,7 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
         data -> assertTokensBlocked(rotatedAccount(account, data)));
     assertRefreshRevoked(account);
     assertWithdrawalState(requests.withdrawal(), ordered, otherAccount);
-    assertTokensBlocked(rotatedAccount(ordered, success(requests.before()).path("data")));
+    assertTokensBlocked(rotatedAccount(ordered, requests.beforeData()));
     error(requests.after(), 401, INVALID_REFRESH);
     assertRefreshRevoked(ordered);
   }
@@ -756,9 +771,9 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
 
     // when
     List<ResultActions> results = runConcurrently(() -> withdraw(account), () -> focus(account));
-    CommitRequests requests = aroundWithdrawalCommit(ordered, () -> focus(ordered));
-    processFocusOutbox();
-    processFocusOutbox();
+    CommitRequests requests =
+        aroundWithdrawalCommit(ordered, () -> focus(ordered), data -> focus(ordered));
+    processFocusOutboxAfterRace();
 
     // then
     assertWithdrawalState(results.get(0), account, otherAccount);
@@ -767,7 +782,7 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
         Map.of(401, INVALID_ACCESS, 403, "FOCUS_SESSION_CREATE_FORBIDDEN"),
         data -> assertFocusCleanup(data.path("sessionId").asText("")));
     assertWithdrawalState(requests.withdrawal(), ordered, otherAccount);
-    assertFocusCleanup(success(requests.before()).at("/data/sessionId").asText(""));
+    assertFocusCleanup(requests.beforeData().path("sessionId").asText(""));
     error(requests.after(), 401, INVALID_ACCESS);
   }
 
@@ -778,13 +793,21 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     TestAccount account = createAccount();
     stubSocialIdentity("qa-" + account.userId());
 
+    // 인증을 통과한 뒤 회원 상태 조회 시점에 이미 탈퇴한 경우를 재현한다.
+    TestAccount conflictAccount = createAccount();
+    doThrow(new BusinessException(UserErrorCode.ACCOUNT_ALREADY_WITHDRAWN))
+        .when(target(commands))
+        .getWithdrawalIdentity(conflictAccount.userId());
+
     // when
     ResultActions invalid = submit(account, "{}");
+    ResultActions conflict = withdraw(conflictAccount);
     ResultActions completed = withdraw(account);
     ResultActions repeated = withdraw(account);
 
     // then
     error(invalid, 400, INVALID);
+    error(conflict, 409, "ACCOUNT_ALREADY_WITHDRAWN");
     emptySuccess(completed);
     error(repeated, 401, INVALID_ACCESS);
   }
@@ -856,10 +879,16 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
     }
   }
 
-  private record CommitRequests(
-      ResultActions before, ResultActions after, ResultActions withdrawal) {}
+  @FunctionalInterface
+  private interface AfterCommitRequest {
+    ResultActions perform(JsonNode beforeData) throws Exception;
+  }
 
-  private CommitRequests aroundWithdrawalCommit(TestAccount account, Callable<ResultActions> action)
+  private record CommitRequests(
+      JsonNode beforeData, ResultActions after, ResultActions withdrawal) {}
+
+  private CommitRequests aroundWithdrawalCommit(
+      TestAccount account, Callable<ResultActions> beforeRequest, AfterCommitRequest afterRequest)
       throws Exception {
     stubSocialIdentity("qa-" + account.userId());
     CountDownLatch beforeCommit = new CountDownLatch(1);
@@ -887,15 +916,15 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
       Future<ResultActions> withdrawal = executor.submit(() -> withdraw(account));
       try {
         await(beforeCommit);
-        ResultActions before = action.call();
+        JsonNode beforeData = success(beforeRequest.call()).path("data");
         assertThat(afterCommit.getCount()).isOne();
         allowCommit.countDown();
         await(afterCommit);
-        ResultActions after = action.call();
+        ResultActions after = afterRequest.perform(beforeData);
         assertThat(withdrawal.isDone()).isFalse();
         allowCleanup.countDown();
         return new CommitRequests(
-            before, after, withdrawal.get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            beforeData, after, withdrawal.get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
       } finally {
         allowCommit.countDown();
         allowCleanup.countDown();
@@ -1345,8 +1374,7 @@ class UserWithdrawalQaIntegrationTest extends UserQaSupport {
                     patch("/api/v1/focus-sessions/{sessionId}/status", sessionId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"action\":\"PAUSE\"}")));
-    processFocusOutbox();
-    processFocusOutbox();
+    processFocusOutboxAfterRace();
 
     // then
     emptySuccess(results.get(0));

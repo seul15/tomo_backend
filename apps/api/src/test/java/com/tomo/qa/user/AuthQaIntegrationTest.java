@@ -112,11 +112,18 @@ class AuthQaIntegrationTest extends UserQaSupport {
     getProfile(otherDevice);
   }
 
+  private static void assertExpiresIn(JsonNode data, String field, long expectedSeconds) {
+    JsonNode value = data.path(field);
+    assertThat(value.isIntegralNumber()).as(field).isTrue();
+    assertThat(value.canConvertToLong()).as(field).isTrue();
+    assertThat(value.longValue()).as(field).isEqualTo(expectedSeconds);
+  }
+
   private void assertTokens(JsonNode loginResponse) {
     assertThat(loginResponse.path("accessToken").asText("")).isNotBlank();
     assertThat(loginResponse.path("refreshToken").asText("")).isNotBlank();
-    assertThat(loginResponse.path("accessTokenExpiresIn").asLong()).isEqualTo(ACCESS_TTL_SECONDS);
-    assertThat(loginResponse.path("refreshTokenExpiresIn").asLong()).isEqualTo(REFRESH_TTL_SECONDS);
+    assertExpiresIn(loginResponse, "accessTokenExpiresIn", ACCESS_TTL_SECONDS);
+    assertExpiresIn(loginResponse, "refreshTokenExpiresIn", REFRESH_TTL_SECONDS);
     assertThat(loginResponse.hasNonNull("signupToken")).isFalse();
   }
 
@@ -848,9 +855,12 @@ class AuthQaIntegrationTest extends UserQaSupport {
 
   private void assertPendingLogin(JsonNode data, String userId) {
     assertThat(signupTokens.verify(data.path("signupToken").asText())).isEqualTo(userId);
-    assertThat(data.path("signupTokenExpiresIn").asLong()).isEqualTo(SIGNUP_TTL_SECONDS);
+    assertExpiresIn(data, "signupTokenExpiresIn", SIGNUP_TTL_SECONDS);
     assertThat(data.hasNonNull("accessToken")).isFalse();
     assertThat(data.hasNonNull("refreshToken")).isFalse();
+    assertThat(data.has("accessTokenExpiresIn")).isFalse();
+    assertThat(data.has("refreshTokenExpiresIn")).isFalse();
+    assertThat(data.has("user")).isFalse();
   }
 
   private void assertActiveLogin(JsonNode data, TestAccount account) throws Exception {
