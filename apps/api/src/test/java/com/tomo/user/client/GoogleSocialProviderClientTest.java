@@ -20,12 +20,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.util.MultiValueMap;
 
 @ExtendWith(MockitoExtension.class)
 class GoogleSocialProviderClientTest {
+  private static final String CALLBACK = "https://example.com/oauth/google";
+  private static final String ALLOWED_URIS = "http://localhost:5173," + CALLBACK;
+
   @Mock private SocialOauthHttpClient http;
   private final ObjectMapper mapper = new ObjectMapper();
 
@@ -40,11 +45,11 @@ class GoogleSocialProviderClientTest {
             mapper.readTree(
                 "{\"sub\":\"google-1\",\"email\":\"user@example.com\",\"email_verified\":true}"));
     GoogleSocialProviderClient client =
-        new GoogleSocialProviderClient(http, "client-id", "", "https://example.com/oauth/google");
+        new GoogleSocialProviderClient(http, "client-id", "", ALLOWED_URIS);
 
     // when
     SocialProviderClient.Identity identity =
-        client.authenticateAuthorizationCode("code", "A".repeat(43));
+        client.authenticateAuthorizationCode("code", "A".repeat(43), CALLBACK);
 
     // then
     assertThat(identity.providerSubject()).isEqualTo("google-1");
@@ -56,8 +61,7 @@ class GoogleSocialProviderClientTest {
             argThat(
                 form ->
                     "A".repeat(43).equals(form.getFirst("code_verifier"))
-                        && "https://example.com/oauth/google"
-                            .equals(form.getFirst("redirect_uri"))));
+                        && CALLBACK.equals(form.getFirst("redirect_uri"))));
   }
 
   @ParameterizedTest
@@ -81,11 +85,11 @@ class GoogleSocialProviderClientTest {
     when(http.getProfile("https://openidconnect.googleapis.com/v1/userinfo", "google-access"))
         .thenReturn(profile);
     GoogleSocialProviderClient client =
-        new GoogleSocialProviderClient(http, "client-id", "", "https://example.com/oauth/google");
+        new GoogleSocialProviderClient(http, "client-id", "", CALLBACK);
 
     // when
     SocialProviderClient.Identity identity =
-        client.authenticateAuthorizationCode("code", "A".repeat(43));
+        client.authenticateAuthorizationCode("code", "A".repeat(43), null);
 
     // then
     assertThat(identity.providerSubject()).isEqualTo("google-1");
@@ -107,11 +111,11 @@ class GoogleSocialProviderClientTest {
   void rejectsInvalidVerifier() {
     // given
     GoogleSocialProviderClient client =
-        new GoogleSocialProviderClient(http, "client-id", "", "https://example.com/oauth/google");
+        new GoogleSocialProviderClient(http, "client-id", "", CALLBACK);
 
     // when
     // then
-    assertThatThrownBy(() -> client.authenticateAuthorizationCode("code", "too-short"))
+    assertThatThrownBy(() -> client.authenticateAuthorizationCode("code", "too-short", null))
         .isInstanceOfSatisfying(
             BusinessException.class,
             ex -> assertThat(ex.getErrorCode()).isEqualTo(CommonErrorCode.INVALID_REQUEST));
@@ -122,12 +126,11 @@ class GoogleSocialProviderClientTest {
   @DisplayName("Google 설정이 없으면 사용자 인증 실패가 아닌 서버 오류로 분류한다")
   void rejectsMissingConfig() {
     // given
-    GoogleSocialProviderClient client =
-        new GoogleSocialProviderClient(http, "", "", "https://example.com/oauth/google");
+    GoogleSocialProviderClient client = new GoogleSocialProviderClient(http, "", "", CALLBACK);
 
     // when
     // then
-    assertThatThrownBy(() -> client.authenticateAuthorizationCode("code", "A".repeat(43)))
+    assertThatThrownBy(() -> client.authenticateAuthorizationCode("code", "A".repeat(43), null))
         .isInstanceOfSatisfying(
             BusinessException.class,
             ex -> assertThat(ex.getErrorCode()).isEqualTo(CommonErrorCode.INTERNAL_SERVER_ERROR));
@@ -143,12 +146,16 @@ class GoogleSocialProviderClientTest {
     when(http.getProfile("https://openidconnect.googleapis.com/v1/userinfo", "google-access"))
         .thenReturn(mapper.readTree("{\"sub\":\"google-1\"}"));
     GoogleSocialProviderClient client =
-        new GoogleSocialProviderClient(http, "client-id", "", "https://example.com/oauth/google");
+        new GoogleSocialProviderClient(http, "client-id", "", ALLOWED_URIS);
 
     // when
-    client.verifyAndDisconnect("code", "A".repeat(43), "google-1");
+    client.verifyAndDisconnect("code", "A".repeat(43), "google-1", CALLBACK);
 
     // then
+    verify(http)
+        .postForm(
+            eq("https://oauth2.googleapis.com/token"),
+            argThat(form -> CALLBACK.equals(form.getFirst("redirect_uri"))));
     verify(http)
         .postFormWithoutResponseBody(
             eq("https://oauth2.googleapis.com/revoke"),
@@ -164,11 +171,11 @@ class GoogleSocialProviderClientTest {
     when(http.getProfile("https://openidconnect.googleapis.com/v1/userinfo", "google-access"))
         .thenReturn(mapper.readTree("{\"sub\":\"google-1\"}"));
     GoogleSocialProviderClient client =
-        new GoogleSocialProviderClient(http, "client-id", "", "https://example.com/oauth/google");
+        new GoogleSocialProviderClient(http, "client-id", "", CALLBACK);
 
     // when
     Throwable thrown =
-        catchThrowable(() -> client.verifyAndDisconnect("code", "A".repeat(43), "different"));
+        catchThrowable(() -> client.verifyAndDisconnect("code", "A".repeat(43), "different", null));
 
     // then
     assertThat(thrown)
@@ -177,5 +184,32 @@ class GoogleSocialProviderClientTest {
             ex ->
                 assertThat(ex.getErrorCode()).isEqualTo(UserErrorCode.ACCOUNT_DELETION_FORBIDDEN));
     verify(http, never()).postFormWithoutResponseBody(any(), any());
+  }
+
+  @ParameterizedTest
+  @NullAndEmptySource
+  @ValueSource(strings = {" ", "http://localhost:5174"})
+  @DisplayName("복수 URI 설정에서 URI가 누락되거나 일치하지 않으면 로그인과 탈퇴 모두 외부 호출 전에 거부한다")
+  void rejectsInvalidUriBeforeTokenExchange(String uri) {
+    // given
+    GoogleSocialProviderClient client =
+        new GoogleSocialProviderClient(http, "id", "", ALLOWED_URIS);
+
+    // when
+    Throwable login =
+        catchThrowable(() -> client.authenticateAuthorizationCode("code", "A".repeat(43), uri));
+    Throwable withdrawal =
+        catchThrowable(() -> client.verifyAndDisconnect("code", "A".repeat(43), "subject", uri));
+
+    // then
+    assertThat(login)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            ex -> assertThat(ex.getErrorCode()).isEqualTo(CommonErrorCode.INVALID_REQUEST));
+    assertThat(withdrawal)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            ex -> assertThat(ex.getErrorCode()).isEqualTo(CommonErrorCode.INVALID_REQUEST));
+    verifyNoInteractions(http);
   }
 }

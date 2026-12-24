@@ -20,9 +20,11 @@ public interface SocialProviderClient {
    *
    * @param authorizationCode 제공자 인가 코드
    * @param codeVerifier Google PKCE 검증값. Kakao에서는 null
+   * @param redirectUri 인가 요청에 사용한 전체 URI
    * @return 검증된 제공자 사용자 식별 정보
    */
-  Identity authenticateAuthorizationCode(String authorizationCode, String codeVerifier);
+  Identity authenticateAuthorizationCode(
+      String authorizationCode, String codeVerifier, String redirectUri);
 
   /**
    * 탈퇴용 인가 코드를 검증하고 본인 계정인 경우에만 소셜 연결을 해제한다.
@@ -30,10 +32,14 @@ public interface SocialProviderClient {
    * @param authorizationCode 탈퇴용 인가 코드
    * @param codeVerifier Google PKCE 검증값. Kakao에서는 null
    * @param expectedProviderSubject 현재 회원에게 연결된 제공자 고유 사용자 ID
+   * @param redirectUri 인가 요청에 사용한 전체 URI
    * @throws BusinessException 인증, 계정 일치 또는 연결 해제에 실패한 경우
    */
   void verifyAndDisconnect(
-      String authorizationCode, String codeVerifier, String expectedProviderSubject);
+      String authorizationCode,
+      String codeVerifier,
+      String expectedProviderSubject,
+      String redirectUri);
 
   /**
    * 검증된 소셜 사용자 식별 정보.

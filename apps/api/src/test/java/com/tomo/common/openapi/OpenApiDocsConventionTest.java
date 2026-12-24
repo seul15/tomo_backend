@@ -55,7 +55,7 @@ class OpenApiDocsConventionTest {
       PRODUCTION_CLASSES.stream()
           .filter(JavaClass::isInterface)
           .filter(javaClass -> javaClass.getSimpleName().endsWith("ApiDocs"))
-          .map(JavaClass::reflect)
+          .<Class<?>>map(JavaClass::reflect)
           .toList();
 
   private static final List<Class<?>> DTO_TYPES =
@@ -68,7 +68,7 @@ class OpenApiDocsConventionTest {
               javaClass ->
                   javaClass.getSimpleName().endsWith("Request")
                       || javaClass.getSimpleName().endsWith("Response"))
-          .map(JavaClass::reflect)
+          .<Class<?>>map(JavaClass::reflect)
           .toList();
 
   @Test

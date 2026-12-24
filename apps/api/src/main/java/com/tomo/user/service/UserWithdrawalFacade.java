@@ -105,11 +105,16 @@ public class UserWithdrawalFacade {
    * @param sessionId Access Token의 로그인 세션 ID
    * @param authorizationCode 탈퇴 인증에서 새로 발급받은 일회성 인가 코드
    * @param codeVerifier Google PKCE 원본 검증값. Kakao는 null
+   * @param redirectUri 인가 요청에 사용한 전체 URI
    * @throws BusinessException 인증 실패, 탈퇴 권한 없음, 중복 요청 또는 데이터 처리 실패
    * @throws IllegalStateException 트랜잭션 결과가 없는 경우
    */
   public void withdraw(
-      String userId, long sessionId, String authorizationCode, String codeVerifier) {
+      String userId,
+      long sessionId,
+      String authorizationCode,
+      String codeVerifier,
+      String redirectUri) {
     if (userId == null || userId.isBlank() || sessionId <= 0) {
       throw new BusinessException(AuthErrorCode.INVALID_ACCESS_TOKEN);
     }
@@ -137,7 +142,7 @@ public class UserWithdrawalFacade {
         throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
       }
       socialLoginFacade.verifyAndDisconnect(
-          identity.provider(), identity.subject(), authorizationCode, codeVerifier);
+          identity.provider(), identity.subject(), authorizationCode, codeVerifier, redirectUri);
       WithdrawalResult result;
       try {
         result =

@@ -522,12 +522,14 @@ public interface AuthApiDocs {
                   ### 요청 조건
                   - `POST /api/v1/auth/google` (`Content-Type: application/json`)
                   - Access Token 인증은 필요하지 않으며 프론트에서 OAuth state를 검증한 후 인가 코드와 codeVerifier를 전달하고 백엔드는 state를 요청받거나 직접 검증하지 않습니다.
+                  - `redirectUri`는 인가 코드 발급에 사용한 전체 URI로, 서버 허용 목록과 정확히 일치해야 합니다.
+                  - 허용 URI가 하나일 때만 `redirectUri`를 생략할 수 있습니다.
                   - `authorizationCode`: Google에서 발급받은 인가 코드로 필수값이며 빈 문자열을 허용하지 않습니다.
                   - `codeVerifier`: Google PKCE(S256) 인증에 사용한 원본 검증값으로 43~128자이며 영문 대소문자, 숫자, `.`, `_`, `~`, `-`만 허용합니다.
                   - 요청값이 누락되거나 검증 조건을 충족하지 못하면 `400 INVALID_REQUEST`를 반환합니다.
 
                   ### 처리 기준
-                  - 백엔드는 인가 코드와 codeVerifier를 Google 토큰 API에 전달해 발급받은 Google Access Token으로 사용자 정보를 조회하고 `sub`를 소셜 계정 고유 ID로 사용합니다.
+                  - 백엔드는 인가 코드, `codeVerifier`, 검증한 `redirectUri`를 Google 토큰 API에 전달해 발급받은 Google Access Token으로 사용자 정보를 조회하고 `sub`를 소셜 계정 고유 ID로 사용합니다.
                   - `provider=GOOGLE`과 고유 ID의 조합으로 기존 계정을 조회하며 이메일은 계정 식별에 사용하지 않습니다.
                   - 프론트의 Google 인가 요청에는 `openid email` scope를 포함합니다.
                   - 검증된 이메일은 소셜 계정 생성 또는 재로그인 시 표시용으로 저장하며 미제공 시에도 로그인할 수 있습니다.
@@ -543,7 +545,7 @@ public interface AuthApiDocs {
                   - 프론트에서는 `data.signupToken` 또는 `data.accessToken`의 존재 여부로 결과를 구분하고, 로그인 완료 후 Access Token을 인증이 필요한 API의 Bearer 토큰으로 사용합니다.
 
                   ### 오류 코드
-                  - `400 INVALID_REQUEST`: 인가 코드 누락 또는 PKCE 검증값 형식 오류
+                  - `400 INVALID_REQUEST`: 인가 코드 누락 또는 PKCE 검증값 형식 오류, `redirectUri` 검증 실패
                   - `401 OAUTH_AUTHENTICATION_FAILED`: Google 인증 실패 또는 인가 코드 만료
                   - `403 SOCIAL_LOGIN_FORBIDDEN`: 이용 제한 계정
                   - `409 CONCURRENT_REQUEST_CONFLICT`: 동시 소셜 계정 연결 충돌
@@ -563,6 +565,7 @@ public interface AuthApiDocs {
                               value =
                                   """
                                             {
+                                              "redirectUri": "http://localhost:5173",
                                               "authorizationCode": "google-authorization-code",
                                               "codeVerifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
                                             }
@@ -758,11 +761,13 @@ public interface AuthApiDocs {
                   ### 요청 조건
                   - `POST /api/v1/auth/kakao` (`Content-Type: application/json`)
                   - Access Token 인증은 필요하지 않으며 프론트에서 OAuth state를 검증한 후 인가 코드를 전달하고 백엔드는 state를 요청받거나 직접 검증하지 않습니다.
+                  - `redirectUri`는 인가 코드 발급에 사용한 전체 URI로, 서버 허용 목록과 정확히 일치해야 합니다.
+                  - 허용 URI가 하나일 때만 `redirectUri`를 생략할 수 있습니다.
                   - `authorizationCode`: Kakao에서 발급받은 인가 코드로 필수값이며 null, 빈 문자열, 공백 문자열을 허용하지 않습니다.
                   - Google과 달리 `codeVerifier`를 요청받지 않으며 요청값이 올바르지 않으면 `400 INVALID_REQUEST`를 반환합니다.
 
                   ### 처리 기준
-                  - 백엔드는 인가 코드를 Kakao 토큰 API에 전달해 발급받은 Kakao Access Token으로 사용자 정보를 조회하고 `id`를 문자열로 변환해 소셜 계정 고유 ID로 사용합니다.
+                  - 백엔드는 인가 코드와 검증한 `redirectUri`를 Kakao 토큰 API에 전달해 발급받은 Kakao Access Token으로 사용자 정보를 조회하고 `id`를 문자열로 변환해 소셜 계정 고유 ID로 사용합니다.
                   - `provider=KAKAO`와 고유 ID의 조합으로 기존 계정을 조회하며 이메일은 계정 식별에 사용하지 않습니다.
                   - 카카오 계정 이메일은 선택 제공 항목입니다.
                   - 이메일이 없거나 동의하지 않아도 로그인할 수 있으며, 유효하고 검증된 이메일만 소셜 계정 생성 또는 재로그인 시 표시용으로 저장합니다.
@@ -778,7 +783,7 @@ public interface AuthApiDocs {
                   - 프론트에서는 `data.signupToken` 또는 `data.accessToken`의 존재 여부로 결과를 구분하고, 로그인 완료 후 Access Token을 인증이 필요한 API의 Bearer 토큰으로 사용합니다.
 
                   ### 오류 코드
-                  - `400 INVALID_REQUEST`: 인가 코드 누락 또는 빈 값
+                  - `400 INVALID_REQUEST`: 인가 코드 누락 또는 빈 값, `redirectUri` 검증 실패
                   - `401 OAUTH_AUTHENTICATION_FAILED`: Kakao 인증 실패 또는 인가 코드 만료
                   - `403 SOCIAL_LOGIN_FORBIDDEN`: 이용 제한 계정
                   - `409 CONCURRENT_REQUEST_CONFLICT`: 동시 소셜 계정 연결 충돌
@@ -798,6 +803,7 @@ public interface AuthApiDocs {
                               value =
                                   """
                                             {
+                                              "redirectUri": "http://localhost:5173",
                                               "authorizationCode": "kakao-authorization-code"
                                             }
                                             """))))

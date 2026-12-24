@@ -172,7 +172,7 @@ class AuthEndpointSecurityTest {
     // given
     String verifier = "A".repeat(43);
 
-    when(socialLoginFacade.loginGoogle("code", verifier))
+    when(socialLoginFacade.loginGoogle("code", verifier, "http://localhost:5173"))
         .thenReturn(SocialLoginResult.pending("signup-jwt", 600));
 
     // when
@@ -185,6 +185,7 @@ class AuthEndpointSecurityTest {
                     """
                             {
                               "authorizationCode": "code",
+                              "redirectUri": "http://localhost:5173",
                               "codeVerifier": "%s"
                             }
                             """
@@ -199,7 +200,7 @@ class AuthEndpointSecurityTest {
   @DisplayName("Kakao ACTIVE 회원은 HTTP 200과 로그인 토큰을 반환한다")
   void kakaoActiveHttpResponse() throws Exception {
     // given
-    when(socialLoginFacade.loginKakao("code"))
+    when(socialLoginFacade.loginKakao("code", "https://dev.tomodoro.kr"))
         .thenReturn(
             SocialLoginResult.active(
                 new TokenRefreshResult("access", "refresh", 3600, 604800),
@@ -212,7 +213,8 @@ class AuthEndpointSecurityTest {
         .perform(
             post("/api/v1/auth/kakao")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"authorizationCode\":\"code\"}"))
+                .content(
+                    "{\"authorizationCode\":\"code\",\"redirectUri\":\"https://dev.tomodoro.kr\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.accessToken").value("access"))
         .andExpect(jsonPath("$.data.refreshToken").value("refresh"))
@@ -244,7 +246,7 @@ class AuthEndpointSecurityTest {
   @DisplayName("Kakao 소셜 인증 실패는 HTTP 401을 반환한다")
   void rejectsKakaoAuthenticationFailureHttp() throws Exception {
     // given
-    when(socialLoginFacade.loginKakao("invalid-code"))
+    when(socialLoginFacade.loginKakao("invalid-code", null))
         .thenThrow(new BusinessException(AuthErrorCode.OAUTH_AUTHENTICATION_FAILED));
 
     // when

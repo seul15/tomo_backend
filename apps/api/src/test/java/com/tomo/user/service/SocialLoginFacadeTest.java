@@ -49,7 +49,7 @@ class SocialLoginFacadeTest {
   @DisplayName("가입 대기 계정에는 Signup Token만 발급하고 로그인 세션은 생성하지 않는다")
   void pendingIssuesSignupOnly() {
     // given
-    when(google.authenticateAuthorizationCode("code", "verifier"))
+    when(google.authenticateAuthorizationCode("code", "verifier", "http://localhost:5173"))
         .thenReturn(new SocialProviderClient.Identity("google-sub", "user@example.com", false));
     when(accounts.findOrCreate(
             SocialProvider.GOOGLE,
@@ -58,7 +58,7 @@ class SocialLoginFacadeTest {
     when(signup.issue("user-1")).thenReturn("signup-token");
 
     // when
-    SocialLoginResult result = facade.loginGoogle("code", "verifier");
+    SocialLoginResult result = facade.loginGoogle("code", "verifier", "http://localhost:5173");
 
     // then
     assertThat(result.signupToken()).isEqualTo("signup-token");
@@ -71,7 +71,7 @@ class SocialLoginFacadeTest {
   @DisplayName("ACTIVE 계정은 기존 세션 발급 기능으로 Access와 Refresh Token을 얻는다")
   void activeCreatesSession() {
     // given
-    when(google.authenticateAuthorizationCode("code", "verifier"))
+    when(google.authenticateAuthorizationCode("code", "verifier", null))
         .thenReturn(new SocialProviderClient.Identity("google-sub", null, false));
     when(accounts.findOrCreate(
             SocialProvider.GOOGLE, new SocialProviderClient.Identity("google-sub", null, false)))
@@ -80,7 +80,7 @@ class SocialLoginFacadeTest {
         .thenReturn(new TokenRefreshResult("access", "refresh", 3600, 604800));
 
     // when
-    SocialLoginResult result = facade.loginGoogle("code", "verifier");
+    SocialLoginResult result = facade.loginGoogle("code", "verifier", null);
 
     // then
     assertThat(result.signupToken()).isNull();
@@ -93,7 +93,7 @@ class SocialLoginFacadeTest {
   @DisplayName("BAN 계정에는 어떤 토큰도 발급하지 않는다")
   void bannedCannotLogin() {
     // given
-    when(google.authenticateAuthorizationCode("code", "verifier"))
+    when(google.authenticateAuthorizationCode("code", "verifier", null))
         .thenReturn(new SocialProviderClient.Identity("google-sub", null, false));
     when(accounts.findOrCreate(
             SocialProvider.GOOGLE, new SocialProviderClient.Identity("google-sub", null, false)))
@@ -101,7 +101,7 @@ class SocialLoginFacadeTest {
 
     // when
     // then
-    assertThatThrownBy(() -> facade.loginGoogle("code", "verifier"))
+    assertThatThrownBy(() -> facade.loginGoogle("code", "verifier", null))
         .isInstanceOfSatisfying(
             BusinessException.class,
             ex -> assertThat(ex.getErrorCode()).isEqualTo(AuthErrorCode.SOCIAL_LOGIN_FORBIDDEN));
@@ -115,7 +115,7 @@ class SocialLoginFacadeTest {
     SocialLoginFacade invalidConfigFacade =
         new SocialLoginFacade(
             List.of(google), accounts, signup, session, Duration.ofMinutes(10), "");
-    when(google.authenticateAuthorizationCode("code", "verifier"))
+    when(google.authenticateAuthorizationCode("code", "verifier", null))
         .thenReturn(new SocialProviderClient.Identity("google-sub", null, false));
     when(accounts.findOrCreate(
             SocialProvider.GOOGLE, new SocialProviderClient.Identity("google-sub", null, false)))
@@ -123,7 +123,7 @@ class SocialLoginFacadeTest {
 
     // when
     // then
-    assertThatThrownBy(() -> invalidConfigFacade.loginGoogle("code", "verifier"))
+    assertThatThrownBy(() -> invalidConfigFacade.loginGoogle("code", "verifier", null))
         .isInstanceOfSatisfying(
             BusinessException.class,
             ex -> assertThat(ex.getErrorCode()).isEqualTo(CommonErrorCode.INTERNAL_SERVER_ERROR));

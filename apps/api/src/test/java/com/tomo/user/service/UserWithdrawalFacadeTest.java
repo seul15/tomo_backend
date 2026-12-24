@@ -96,7 +96,7 @@ class UserWithdrawalFacadeTest {
         .thenReturn(List.of("session_1"));
 
     // when
-    facade.withdraw(USER_ID, SESSION_ID, "code", null);
+    facade.withdraw(USER_ID, SESSION_ID, "code", null, "http://localhost:5173");
 
     // then
     InOrder order =
@@ -112,7 +112,9 @@ class UserWithdrawalFacadeTest {
             categoryWithdrawalService,
             socialAccountService,
             loginSessionFacade);
-    order.verify(socialLoginFacade).verifyAndDisconnect(SocialProvider.KAKAO, "123", "code", null);
+    order
+        .verify(socialLoginFacade)
+        .verifyAndDisconnect(SocialProvider.KAKAO, "123", "code", null, "http://localhost:5173");
     order.verify(transactionManager).getTransaction(any(TransactionDefinition.class));
     order.verify(userCommandService).prepareWithdrawal(USER_ID, IDENTITY);
     order.verify(loginSessionService).invalidateAllForWithdrawal(USER_ID, SESSION_ID);
@@ -138,10 +140,11 @@ class UserWithdrawalFacadeTest {
     prepareAuthenticatedWithdrawal();
     doThrow(new BusinessException(UserErrorCode.ACCOUNT_DELETION_FORBIDDEN))
         .when(socialLoginFacade)
-        .verifyAndDisconnect(SocialProvider.KAKAO, "123", "code", null);
+        .verifyAndDisconnect(SocialProvider.KAKAO, "123", "code", null, null);
 
     // when
-    Throwable thrown = catchThrowable(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null));
+    Throwable thrown =
+        catchThrowable(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null, null));
 
     // then
     assertThat(thrown)
@@ -177,7 +180,8 @@ class UserWithdrawalFacadeTest {
         .deleteAllByUserId(USER_ID);
 
     // when
-    Throwable thrown = catchThrowable(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null));
+    Throwable thrown =
+        catchThrowable(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null, null));
 
     // then
     assertThat(thrown).isInstanceOf(IllegalStateException.class);
@@ -198,7 +202,8 @@ class UserWithdrawalFacadeTest {
     when(lock.tryLock(0, TimeUnit.SECONDS)).thenReturn(false);
 
     // when
-    Throwable thrown = catchThrowable(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null));
+    Throwable thrown =
+        catchThrowable(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null, null));
 
     // then
     assertThat(thrown)
@@ -222,7 +227,8 @@ class UserWithdrawalFacadeTest {
     doThrow(new IllegalStateException("Redis unavailable")).when(lock).unlock();
 
     // when
-    Throwable thrown = catchThrowable(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null));
+    Throwable thrown =
+        catchThrowable(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null, null));
 
     // then
     assertThat(thrown).isNull();
@@ -239,11 +245,12 @@ class UserWithdrawalFacadeTest {
     BusinessException original = new BusinessException(UserErrorCode.ACCOUNT_DELETION_FORBIDDEN);
     doThrow(original)
         .when(socialLoginFacade)
-        .verifyAndDisconnect(SocialProvider.KAKAO, "123", "code", null);
+        .verifyAndDisconnect(SocialProvider.KAKAO, "123", "code", null, null);
     when(lock.isHeldByCurrentThread()).thenThrow(new IllegalStateException("Redis unavailable"));
 
     // when
-    Throwable thrown = catchThrowable(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null));
+    Throwable thrown =
+        catchThrowable(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null, null));
 
     // then
     assertThat(thrown).isSameAs(original);
@@ -261,7 +268,8 @@ class UserWithdrawalFacadeTest {
     when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(false);
 
     // when
-    Throwable thrown = catchThrowable(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null));
+    Throwable thrown =
+        catchThrowable(() -> facade.withdraw(USER_ID, SESSION_ID, "code", null, null));
 
     // then
     assertThat(thrown)

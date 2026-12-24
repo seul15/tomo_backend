@@ -339,7 +339,7 @@ class UserControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {"authorizationCode":"new-code"}
+                                    {"authorizationCode":"new-code","redirectUri":"http://localhost:5173"}
                                     """));
 
     // then
@@ -350,7 +350,8 @@ class UserControllerTest {
         .andExpect(jsonPath("$.meta.requestId").exists())
         .andExpect(jsonPath("$.meta.timestamp").isNotEmpty());
 
-    verify(userWithdrawalFacade).withdraw(USER_ID, SESSION_ID, "new-code", null);
+    verify(userWithdrawalFacade)
+        .withdraw(USER_ID, SESSION_ID, "new-code", null, "http://localhost:5173");
   }
 
   @Test
@@ -437,9 +438,10 @@ class UserControllerTest {
         "{}",
         "{\"authorizationCode\":null}",
         "{\"authorizationCode\":\" \"}",
-        "{\"authorizationCode\":\"new-code\",\"codeVerifier\":\" \"}"
+        "{\"authorizationCode\":\"new-code\",\"codeVerifier\":\" \"}",
+        "{\"authorizationCode\":\"new-code\",\"redirectUri\":123}"
       })
-  @DisplayName("인가 코드 누락·공백 또는 PKCE 공백은 탈퇴 Facade 호출 전에 거부한다")
+  @DisplayName("인가 코드 누락·공백, PKCE 공백 또는 잘못된 URI 타입은 탈퇴 Facade 호출 전에 거부한다")
   void rejectsInvalidWithdrawalRequest(String body) throws Exception {
     // given
     when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);

@@ -539,7 +539,7 @@ class PushRegistrationQaIntegrationTest extends NotificationQaSupport {
 
     doNothing()
         .when(googleSocialProviderClient)
-        .verifyAndDisconnect("qa-withdrawal", "A".repeat(43), "qa-" + account.userId());
+        .verifyAndDisconnect("qa-withdrawal", "A".repeat(43), "qa-" + account.userId(), null);
 
     // when
     success(
@@ -557,7 +557,7 @@ class PushRegistrationQaIntegrationTest extends NotificationQaSupport {
 
     // then
     verify(googleSocialProviderClient)
-        .verifyAndDisconnect("qa-withdrawal", "A".repeat(43), "qa-" + account.userId());
+        .verifyAndDisconnect("qa-withdrawal", "A".repeat(43), "qa-" + account.userId(), null);
     assertThat(loginSessionRepository.findById(account.sessionId())).isEmpty();
     assertThat(loginSessionRepository.findById(second.sessionId())).isEmpty();
     assertThat(notificationCount(account)).isZero();

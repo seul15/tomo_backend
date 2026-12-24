@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
  *
  * @param authorizationCode Google에서 발급받은 인가 코드
  * @param codeVerifier 43~128자의 PKCE 원본 검증값
+ * @param redirectUri 인가 요청에 사용한 전체 URI (허용 URI가 하나인 경우 생략 가능)
  */
 @Schema(description = "Google 소셜 로그인 요청")
 public record GoogleLoginRequest(
@@ -27,4 +28,14 @@ public record GoogleLoginRequest(
             minLength = 43,
             maxLength = 128,
             requiredMode = Schema.RequiredMode.REQUIRED)
-        String codeVerifier) {}
+        String codeVerifier,
+    @Schema(
+            description =
+                """
+                인가 코드 발급에 사용한 전체 URI
+                - 제공자별 허용 URI가 하나인 경우에만 생략 가능
+                - 빈 문자열과 공백은 허용하지 않음
+                """,
+            example = "http://localhost:5173",
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String redirectUri) {}

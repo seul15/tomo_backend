@@ -220,7 +220,11 @@ public class UserController implements UserApiDocs {
       throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
     }
     userWithdrawalFacade.withdraw(
-        userId, claims.loginSessionId(), body.authorizationCode(), body.codeVerifier());
+        userId,
+        claims.loginSessionId(),
+        body.authorizationCode(),
+        body.codeVerifier(),
+        body.redirectUri());
     return CommonResponse.successWithoutData(request.getRequestId());
   }
 

@@ -70,20 +70,23 @@ public final class SocialLoginFacade {
    *
    * @param authorizationCode Google 인가 코드
    * @param codeVerifier Google PKCE 검증값
+   * @param redirectUri 인가 요청에 사용한 전체 URI
    * @return 가입 대기 또는 로그인 완료 결과
    */
-  public SocialLoginResult loginGoogle(String authorizationCode, String codeVerifier) {
-    return login(SocialProvider.GOOGLE, authorizationCode, codeVerifier);
+  public SocialLoginResult loginGoogle(
+      String authorizationCode, String codeVerifier, String redirectUri) {
+    return login(SocialProvider.GOOGLE, authorizationCode, codeVerifier, redirectUri);
   }
 
   /**
    * Kakao Authorization Code로 로그인한다.
    *
    * @param authorizationCode Kakao 인가 코드
+   * @param redirectUri 인가 요청에 사용한 전체 URI
    * @return 가입 대기 또는 로그인 완료 결과
    */
-  public SocialLoginResult loginKakao(String authorizationCode) {
-    return login(SocialProvider.KAKAO, authorizationCode, null);
+  public SocialLoginResult loginKakao(String authorizationCode, String redirectUri) {
+    return login(SocialProvider.KAKAO, authorizationCode, null, redirectUri);
   }
 
   /**
@@ -93,12 +96,18 @@ public final class SocialLoginFacade {
    * @param subject DB의 소셜 고유 사용자 ID
    * @param authorizationCode 탈퇴용 인가 코드
    * @param codeVerifier Google PKCE 검증값. Kakao는 null
+   * @param redirectUri 인가 요청에 사용한 전체 URI
    * @throws BusinessException 소셜 본인 확인 또는 연결 해제에 실패한 경우
    */
   public void verifyAndDisconnect(
-      SocialProvider provider, String subject, String authorizationCode, String codeVerifier) {
+      SocialProvider provider,
+      String subject,
+      String authorizationCode,
+      String codeVerifier,
+      String redirectUri) {
     try {
-      getClient(provider).verifyAndDisconnect(authorizationCode, codeVerifier, subject);
+      getClient(provider)
+          .verifyAndDisconnect(authorizationCode, codeVerifier, subject, redirectUri);
     } catch (BusinessException exception) {
       if (exception.getErrorCode() == AuthErrorCode.OAUTH_AUTHENTICATION_FAILED) {
         throw new BusinessException(UserErrorCode.ACCOUNT_DELETION_FORBIDDEN);
@@ -126,14 +135,15 @@ public final class SocialLoginFacade {
    * @param provider 인증 제공자
    * @param authorizationCode 제공자 인가 코드
    * @param codeVerifier Google PKCE 검증값. Kakao에서는 null
+   * @param redirectUri 인가 요청에 사용한 전체 URI
    * @return 가입 대기 또는 로그인 완료 결과
    * @throws BusinessException 인증 결과나 계정 상태가 유효하지 않은 경우
    */
   private SocialLoginResult login(
-      SocialProvider provider, String authorizationCode, String codeVerifier) {
+      SocialProvider provider, String authorizationCode, String codeVerifier, String redirectUri) {
     SocialProviderClient client = getClient(provider);
     SocialProviderClient.Identity identity =
-        client.authenticateAuthorizationCode(authorizationCode, codeVerifier);
+        client.authenticateAuthorizationCode(authorizationCode, codeVerifier, redirectUri);
 
     if (identity == null
         || identity.providerSubject() == null

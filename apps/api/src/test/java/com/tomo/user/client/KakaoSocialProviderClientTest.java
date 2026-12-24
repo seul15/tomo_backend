@@ -20,12 +20,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.util.MultiValueMap;
 
 @ExtendWith(MockitoExtension.class)
 class KakaoSocialProviderClientTest {
+  private static final String CALLBACK = "https://example.com/oauth/kakao";
+  private static final String ALLOWED_URIS = "http://localhost:5173," + CALLBACK;
+
   @Mock private SocialOauthHttpClient http;
   private final ObjectMapper mapper = new ObjectMapper();
 
@@ -38,10 +43,11 @@ class KakaoSocialProviderClientTest {
     when(http.getProfile("https://kapi.kakao.com/v2/user/me", "kakao-access"))
         .thenReturn(mapper.readTree("{\"id\":12345,\"kakao_account\":{}}"));
     KakaoSocialProviderClient client =
-        new KakaoSocialProviderClient(http, "rest-api-key", "", "https://example.com/oauth/kakao");
+        new KakaoSocialProviderClient(http, "rest-api-key", "", ALLOWED_URIS);
 
     // when
-    SocialProviderClient.Identity identity = client.authenticateAuthorizationCode("code", null);
+    SocialProviderClient.Identity identity =
+        client.authenticateAuthorizationCode("code", null, CALLBACK);
 
     // then
     assertThat(identity.providerSubject()).isEqualTo("12345");
@@ -56,8 +62,7 @@ class KakaoSocialProviderClientTest {
                     "authorization_code".equals(form.getFirst("grant_type"))
                         && "rest-api-key".equals(form.getFirst("client_id"))
                         && "code".equals(form.getFirst("code"))
-                        && "https://example.com/oauth/kakao"
-                            .equals(form.getFirst("redirect_uri"))));
+                        && CALLBACK.equals(form.getFirst("redirect_uri"))));
   }
 
   @ParameterizedTest
@@ -86,10 +91,11 @@ class KakaoSocialProviderClientTest {
     when(http.getProfile("https://kapi.kakao.com/v2/user/me", "kakao-access"))
         .thenReturn(mapper.readTree("{\"id\":12345,\"kakao_account\":" + account + "}"));
     KakaoSocialProviderClient client =
-        new KakaoSocialProviderClient(http, "rest-api-key", "", "https://example.com/oauth/kakao");
+        new KakaoSocialProviderClient(http, "rest-api-key", "", CALLBACK);
 
     // when
-    SocialProviderClient.Identity identity = client.authenticateAuthorizationCode("code", null);
+    SocialProviderClient.Identity identity =
+        client.authenticateAuthorizationCode("code", null, null);
 
     // then
     assertThat(identity.providerSubject()).isEqualTo("12345");
@@ -106,11 +112,11 @@ class KakaoSocialProviderClientTest {
     when(http.getProfile("https://kapi.kakao.com/v2/user/me", "kakao-access"))
         .thenReturn(mapper.readTree("{\"kakao_account\":{}}"));
     KakaoSocialProviderClient client =
-        new KakaoSocialProviderClient(http, "rest-api-key", "", "https://example.com/oauth/kakao");
+        new KakaoSocialProviderClient(http, "rest-api-key", "", CALLBACK);
 
     // when
     // then
-    assertThatThrownBy(() -> client.authenticateAuthorizationCode("code", null))
+    assertThatThrownBy(() -> client.authenticateAuthorizationCode("code", null, null))
         .isInstanceOfSatisfying(
             BusinessException.class,
             ex -> assertThat(ex.getErrorCode()).isEqualTo(CommonErrorCode.INTERNAL_SERVER_ERROR));
@@ -121,11 +127,11 @@ class KakaoSocialProviderClientTest {
   void rejectsBlankCode() {
     // given
     KakaoSocialProviderClient client =
-        new KakaoSocialProviderClient(http, "rest-api-key", "", "https://example.com/oauth/kakao");
+        new KakaoSocialProviderClient(http, "rest-api-key", "", CALLBACK);
 
     // when
     // then
-    assertThatThrownBy(() -> client.authenticateAuthorizationCode(" ", null))
+    assertThatThrownBy(() -> client.authenticateAuthorizationCode(" ", null, null))
         .isInstanceOfSatisfying(
             BusinessException.class,
             ex -> assertThat(ex.getErrorCode()).isEqualTo(CommonErrorCode.INVALID_REQUEST));
@@ -141,14 +147,18 @@ class KakaoSocialProviderClientTest {
     when(http.getProfile("https://kapi.kakao.com/v2/user/me", "kakao-access"))
         .thenReturn(mapper.readTree("{\"id\":12345}"));
     KakaoSocialProviderClient client =
-        new KakaoSocialProviderClient(http, "rest-api-key", "", "https://example.com/oauth/kakao");
+        new KakaoSocialProviderClient(http, "rest-api-key", "", ALLOWED_URIS);
     when(http.postBearer("https://kapi.kakao.com/v1/user/unlink", "kakao-access"))
         .thenReturn(mapper.readTree("{\"id\":12345}"));
 
     // when
-    client.verifyAndDisconnect("code", null, "12345");
+    client.verifyAndDisconnect("code", null, "12345", CALLBACK);
 
     // then
+    verify(http)
+        .postForm(
+            eq("https://kauth.kakao.com/oauth/token"),
+            argThat(form -> CALLBACK.equals(form.getFirst("redirect_uri"))));
     verify(http).postBearer("https://kapi.kakao.com/v1/user/unlink", "kakao-access");
   }
 
@@ -161,10 +171,11 @@ class KakaoSocialProviderClientTest {
     when(http.getProfile("https://kapi.kakao.com/v2/user/me", "kakao-access"))
         .thenReturn(mapper.readTree("{\"id\":12345}"));
     KakaoSocialProviderClient client =
-        new KakaoSocialProviderClient(http, "rest-api-key", "", "https://example.com/oauth/kakao");
+        new KakaoSocialProviderClient(http, "rest-api-key", "", CALLBACK);
 
     // when
-    Throwable thrown = catchThrowable(() -> client.verifyAndDisconnect("code", null, "different"));
+    Throwable thrown =
+        catchThrowable(() -> client.verifyAndDisconnect("code", null, "different", null));
 
     // then
     assertThat(thrown)
@@ -184,17 +195,43 @@ class KakaoSocialProviderClientTest {
     when(http.getProfile("https://kapi.kakao.com/v2/user/me", "kakao-access"))
         .thenReturn(mapper.readTree("{\"id\":12345}"));
     KakaoSocialProviderClient client =
-        new KakaoSocialProviderClient(http, "rest-api-key", "", "https://example.com/oauth/kakao");
+        new KakaoSocialProviderClient(http, "rest-api-key", "", CALLBACK);
     when(http.postBearer("https://kapi.kakao.com/v1/user/unlink", "kakao-access"))
         .thenReturn(mapper.readTree("{\"id\":99999}"));
 
     // when
-    Throwable thrown = catchThrowable(() -> client.verifyAndDisconnect("code", null, "12345"));
+    Throwable thrown =
+        catchThrowable(() -> client.verifyAndDisconnect("code", null, "12345", null));
 
     // then
     assertThat(thrown)
         .isInstanceOfSatisfying(
             BusinessException.class,
             ex -> assertThat(ex.getErrorCode()).isEqualTo(CommonErrorCode.INTERNAL_SERVER_ERROR));
+  }
+
+  @ParameterizedTest
+  @NullAndEmptySource
+  @ValueSource(strings = {" ", "http://localhost:5174"})
+  @DisplayName("복수 URI 설정에서 URI가 누락되거나 일치하지 않으면 로그인과 탈퇴 모두 외부 호출 전에 거부한다")
+  void rejectsInvalidUriBeforeTokenExchange(String uri) {
+    // given
+    KakaoSocialProviderClient client = new KakaoSocialProviderClient(http, "id", "", ALLOWED_URIS);
+
+    // when
+    Throwable login = catchThrowable(() -> client.authenticateAuthorizationCode("code", null, uri));
+    Throwable withdrawal =
+        catchThrowable(() -> client.verifyAndDisconnect("code", null, "subject", uri));
+
+    // then
+    assertThat(login)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            ex -> assertThat(ex.getErrorCode()).isEqualTo(CommonErrorCode.INVALID_REQUEST));
+    assertThat(withdrawal)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            ex -> assertThat(ex.getErrorCode()).isEqualTo(CommonErrorCode.INVALID_REQUEST));
+    verifyNoInteractions(http);
   }
 }

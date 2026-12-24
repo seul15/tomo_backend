@@ -753,7 +753,7 @@ class LoginSessionConcurrencyIntegrationTest {
   }
 
   private void withdraw(UserWithdrawalFacade withdrawal) {
-    withdrawal.withdraw(userId, sessionId, "withdrawal-code", "A".repeat(43));
+    withdrawal.withdraw(userId, sessionId, "withdrawal-code", "A".repeat(43), null);
   }
 
   private void prepareSocialIdentity() {

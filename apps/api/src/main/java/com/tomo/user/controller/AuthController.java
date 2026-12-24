@@ -141,7 +141,9 @@ public class AuthController implements AuthApiDocs {
       throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
     }
     return socialResponse(
-        socialLoginFacade.loginGoogle(body.authorizationCode(), body.codeVerifier()), request);
+        socialLoginFacade.loginGoogle(
+            body.authorizationCode(), body.codeVerifier(), body.redirectUri()),
+        request);
   }
 
   /**
@@ -159,7 +161,8 @@ public class AuthController implements AuthApiDocs {
     if (body == null || body.authorizationCode() == null || body.authorizationCode().isBlank()) {
       throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
     }
-    return socialResponse(socialLoginFacade.loginKakao(body.authorizationCode()), request);
+    return socialResponse(
+        socialLoginFacade.loginKakao(body.authorizationCode(), body.redirectUri()), request);
   }
 
   private static CommonResponse<SocialLoginResponse> socialResponse(

@@ -22,7 +22,7 @@ public class GoogleSocialProviderClient implements SocialProviderClient {
   private final SocialOauthHttpClient httpClient;
   private final String clientId;
   private final String clientSecret;
-  private final String redirectUri;
+  private final SocialRedirectUriAllowlist redirectUris;
 
   /**
    * Google OAuth 환경 설정을 주입한다.
@@ -30,17 +30,17 @@ public class GoogleSocialProviderClient implements SocialProviderClient {
    * @param httpClient 공통 소셜 HTTP 클라이언트
    * @param clientId Google Client ID
    * @param clientSecret Google Client Secret. 사용하지 않을 수 있음
-   * @param redirectUri Google 콘솔에 등록한 Redirect URI
+   * @param configuredUris Google 콘솔에 등록한 Redirect URI 목록(쉼표 구분)
    */
   public GoogleSocialProviderClient(
       SocialOauthHttpClient httpClient,
       @Value("${tomo.oauth.google.client-id:}") String clientId,
       @Value("${tomo.oauth.google.client-secret:}") String clientSecret,
-      @Value("${tomo.oauth.google.redirect-uri:}") String redirectUri) {
+      @Value("${tomo.oauth.google.redirect-uri:}") String configuredUris) {
     this.httpClient = httpClient;
     this.clientId = clientId;
     this.clientSecret = clientSecret;
-    this.redirectUri = redirectUri;
+    this.redirectUris = new SocialRedirectUriAllowlist(configuredUris);
   }
 
   @Override
@@ -49,8 +49,9 @@ public class GoogleSocialProviderClient implements SocialProviderClient {
   }
 
   @Override
-  public Identity authenticateAuthorizationCode(String authorizationCode, String codeVerifier) {
-    return fetchProfile(exchangeAccessToken(authorizationCode, codeVerifier));
+  public Identity authenticateAuthorizationCode(
+      String authorizationCode, String codeVerifier, String redirectUri) {
+    return fetchProfile(exchangeAccessToken(authorizationCode, codeVerifier, redirectUri));
   }
 
   /**
@@ -61,12 +62,16 @@ public class GoogleSocialProviderClient implements SocialProviderClient {
    * @param authorizationCode 탈퇴 인증에서 발급된 일회용 인가 코드
    * @param codeVerifier Google PKCE(S256) 원본 검증값
    * @param expectedProviderSubject 현재 회원의 Google 고유 사용자 ID
+   * @param redirectUri 인가 요청에 사용한 전체 URI
    * @throws BusinessException 인증 정보가 유효하지 않거나 계정이 다르거나 권한 철회에 실패한 경우
    */
   @Override
   public void verifyAndDisconnect(
-      String authorizationCode, String codeVerifier, String expectedProviderSubject) {
-    String accessToken = exchangeAccessToken(authorizationCode, codeVerifier);
+      String authorizationCode,
+      String codeVerifier,
+      String expectedProviderSubject,
+      String redirectUri) {
+    String accessToken = exchangeAccessToken(authorizationCode, codeVerifier, redirectUri);
     Identity identity = fetchProfile(accessToken);
     if (!identity.providerSubject().equals(expectedProviderSubject)) {
       throw new BusinessException(UserErrorCode.ACCOUNT_DELETION_FORBIDDEN);
@@ -76,14 +81,15 @@ public class GoogleSocialProviderClient implements SocialProviderClient {
     httpClient.postFormWithoutResponseBody(REVOKE_URL, form);
   }
 
-  private String exchangeAccessToken(String authorizationCode, String codeVerifier) {
+  private String exchangeAccessToken(
+      String authorizationCode, String codeVerifier, String redirectUri) {
     if (authorizationCode == null
         || authorizationCode.isBlank()
         || codeVerifier == null
         || !PKCE_PATTERN.matcher(codeVerifier).matches()) {
       throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
     }
-    if (clientId.isBlank() || redirectUri.isBlank()) {
+    if (clientId.isBlank()) {
       throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
     }
 
@@ -93,7 +99,7 @@ public class GoogleSocialProviderClient implements SocialProviderClient {
     if (!clientSecret.isBlank()) {
       form.add("client_secret", clientSecret);
     }
-    form.add("redirect_uri", redirectUri);
+    form.add("redirect_uri", redirectUris.resolve(redirectUri));
     form.add("code", authorizationCode);
     form.add("code_verifier", codeVerifier);
     JsonNode token = httpClient.postForm(TOKEN_URL, form);

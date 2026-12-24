@@ -77,7 +77,8 @@ class AuthControllerTest {
   void rejectsShortGoogleVerifier() {
     // when
     // then
-    assertThatThrownBy(() -> controller.google(new GoogleLoginRequest("code", "short"), request))
+    assertThatThrownBy(
+            () -> controller.google(new GoogleLoginRequest("code", "short", null), request))
         .isInstanceOfSatisfying(
             BusinessException.class,
             ex ->
@@ -91,13 +92,13 @@ class AuthControllerTest {
   void googlePendingResponse() {
     // given
     String verifier = "A".repeat(43);
-    when(socialLoginFacade.loginGoogle("code", verifier))
+    when(socialLoginFacade.loginGoogle("code", verifier, null))
         .thenReturn(SocialLoginResult.pending("signup-jwt", 600));
     when(request.getRequestId()).thenReturn("req-1");
 
     // when
     CommonResponse<SocialLoginResponse> response =
-        controller.google(new GoogleLoginRequest("code", verifier), request);
+        controller.google(new GoogleLoginRequest("code", verifier, null), request);
 
     // then
     assertThat(response.data())
@@ -111,7 +112,7 @@ class AuthControllerTest {
   @DisplayName("Kakao ACTIVE 회원은 Access와 Refresh Token을 응답한다")
   void kakaoActiveResponse() {
     // given
-    when(socialLoginFacade.loginKakao("code"))
+    when(socialLoginFacade.loginKakao("code", null))
         .thenReturn(
             SocialLoginResult.active(
                 new TokenRefreshResult("access", "refresh", 3600, 604800),
@@ -121,7 +122,7 @@ class AuthControllerTest {
 
     // when
     CommonResponse<SocialLoginResponse> response =
-        controller.kakao(new KakaoLoginRequest("code"), request);
+        controller.kakao(new KakaoLoginRequest("code", null), request);
 
     // then
     assertThat(response.data())

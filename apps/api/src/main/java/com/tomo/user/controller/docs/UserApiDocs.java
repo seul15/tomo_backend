@@ -889,9 +889,11 @@ public interface UserApiDocs {
 
           ### 요청 조건
           - `POST /api/v1/users/me/withdrawal`로 요청하며 `Authorization: Bearer {accessToken}` 헤더와 `Content-Type: application/json`이 필요합니다.
-          - Google은 `{"authorizationCode":"google-code","codeVerifier":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}` 형식으로 인가 코드와 PKCE 검증값을 함께 전달합니다.
-          - Kakao는 `{"authorizationCode":"kakao-code"}` 형식으로 인가 코드만 전달하며 `codeVerifier`는 보내지 않습니다.
-          - `redirectUri` 및 제공자는 요청에서 받지 않고 서버 설정과 DB 연결 정보를 사용합니다.
+          - Google은 `authorizationCode`와 `codeVerifier`를 함께 전달합니다.
+          - Kakao는 `authorizationCode`를 전달하고 `codeVerifier`는 보내지 않습니다.
+          - `redirectUri`는 인가 코드 발급에 사용한 전체 URI로, 서버 허용 목록과 정확히 일치해야 합니다.
+          - 허용 URI가 하나일 때만 `redirectUri`를 생략할 수 있습니다.
+          - 제공자는 기존 DB 연결 정보로 판단합니다.
 
           ### 처리 기준
           - 기존 Access Token 세션과 현재 회원 상태를 검증하고 같은 회원의 중복 탈퇴를 분산락으로 방지합니다.
@@ -913,7 +915,7 @@ public interface UserApiDocs {
           - 이미 탈퇴한 계정의 토큰은 인증 필터에서 먼저 `401 INVALID_ACCESS_TOKEN`으로 거부될 수 있습니다.
 
           ### 오류 코드
-          - `400 INVALID_REQUEST`: 인가 코드·PKCE 검증값 누락, 형식 또는 필드 조합 오류
+          - `400 INVALID_REQUEST`: 인가 코드·PKCE 검증값 누락, 형식 또는 필드 조합 오류, `redirectUri` 검증 실패
           - `401 INVALID_ACCESS_TOKEN`: Access Token이 없거나 형식이 올바르지 않거나 만료·폐기된 경우
           - `403 ACCOUNT_DELETION_FORBIDDEN`: 소셜 재인증 실패, 다른 소셜 계정 또는 탈퇴 권한이 없는 경우
           - `409 ACCOUNT_ALREADY_WITHDRAWN`: 이미 탈퇴 처리된 회원인 경우
@@ -936,6 +938,7 @@ public interface UserApiDocs {
                             value =
                                 """
                                 {
+                                  "redirectUri": "http://localhost:5173",
                                   "authorizationCode": "google-withdrawal-code",
                                   "codeVerifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
                                 }
@@ -945,6 +948,7 @@ public interface UserApiDocs {
                             value =
                                 """
                                 {
+                                  "redirectUri": "http://localhost:5173",
                                   "authorizationCode": "kakao-withdrawal-code"
                                 }
                                 """)

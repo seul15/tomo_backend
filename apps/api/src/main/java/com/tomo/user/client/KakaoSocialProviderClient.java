@@ -20,7 +20,7 @@ public class KakaoSocialProviderClient implements SocialProviderClient {
   private final SocialOauthHttpClient httpClient;
   private final String restApiKey;
   private final String clientSecret;
-  private final String redirectUri;
+  private final SocialRedirectUriAllowlist redirectUris;
 
   /**
    * Kakao OAuth 환경 설정을 주입한다.
@@ -28,17 +28,17 @@ public class KakaoSocialProviderClient implements SocialProviderClient {
    * @param httpClient 공통 소셜 HTTP 클라이언트
    * @param restApiKey Kakao REST API 키
    * @param clientSecret Kakao Client Secret. 사용하지 않을 수 있음
-   * @param redirectUri Kakao 콘솔에 등록한 Redirect URI
+   * @param configuredUris Kakao 콘솔에 등록한 Redirect URI 목록(쉼표 구분)
    */
   public KakaoSocialProviderClient(
       SocialOauthHttpClient httpClient,
       @Value("${tomo.oauth.kakao.rest-api-key:}") String restApiKey,
       @Value("${tomo.oauth.kakao.client-secret:}") String clientSecret,
-      @Value("${tomo.oauth.kakao.redirect-uri:}") String redirectUri) {
+      @Value("${tomo.oauth.kakao.redirect-uri:}") String configuredUris) {
     this.httpClient = httpClient;
     this.restApiKey = restApiKey;
     this.clientSecret = clientSecret;
-    this.redirectUri = redirectUri;
+    this.redirectUris = new SocialRedirectUriAllowlist(configuredUris);
   }
 
   @Override
@@ -47,8 +47,9 @@ public class KakaoSocialProviderClient implements SocialProviderClient {
   }
 
   @Override
-  public Identity authenticateAuthorizationCode(String authorizationCode, String unusedVerifier) {
-    return fetchProfile(exchangeAccessToken(authorizationCode));
+  public Identity authenticateAuthorizationCode(
+      String authorizationCode, String unusedVerifier, String redirectUri) {
+    return fetchProfile(exchangeAccessToken(authorizationCode, redirectUri));
   }
 
   /**
@@ -59,12 +60,16 @@ public class KakaoSocialProviderClient implements SocialProviderClient {
    * @param authorizationCode 탈퇴 인증에서 발급된 일회용 인가 코드
    * @param unusedVerifier Kakao에서 사용하지 않는 PKCE 검증값
    * @param expectedProviderSubject 현재 회원의 Kakao 고유 사용자 ID
+   * @param redirectUri 인가 요청에 사용한 전체 URI
    * @throws BusinessException 인증 정보가 유효하지 않거나 계정이 다르거나 연결 해제에 실패한 경우
    */
   @Override
   public void verifyAndDisconnect(
-      String authorizationCode, String unusedVerifier, String expectedProviderSubject) {
-    String accessToken = exchangeAccessToken(authorizationCode);
+      String authorizationCode,
+      String unusedVerifier,
+      String expectedProviderSubject,
+      String redirectUri) {
+    String accessToken = exchangeAccessToken(authorizationCode, redirectUri);
     Identity identity = fetchProfile(accessToken);
     if (!identity.providerSubject().equals(expectedProviderSubject)) {
       throw new BusinessException(UserErrorCode.ACCOUNT_DELETION_FORBIDDEN);
@@ -77,11 +82,11 @@ public class KakaoSocialProviderClient implements SocialProviderClient {
     }
   }
 
-  private String exchangeAccessToken(String authorizationCode) {
+  private String exchangeAccessToken(String authorizationCode, String redirectUri) {
     if (authorizationCode == null || authorizationCode.isBlank()) {
       throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
     }
-    if (restApiKey.isBlank() || redirectUri.isBlank()) {
+    if (restApiKey.isBlank()) {
       throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
     }
 
@@ -91,7 +96,7 @@ public class KakaoSocialProviderClient implements SocialProviderClient {
     if (!clientSecret.isBlank()) {
       form.add("client_secret", clientSecret);
     }
-    form.add("redirect_uri", redirectUri);
+    form.add("redirect_uri", redirectUris.resolve(redirectUri));
     form.add("code", authorizationCode);
     JsonNode token = httpClient.postForm(TOKEN_URL, form);
     JsonNode accessToken = token.path("access_token");
