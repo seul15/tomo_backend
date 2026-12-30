@@ -7,7 +7,7 @@ package com.tomo.user.service.model;
  * @param signupTokenExpiresIn Signup Token TTL(초). ACTIVE이면 0
  * @param tokens ACTIVE 회원의 Access·Refresh Token. PENDING이면 null
  * @param nickname ACTIVE 회원의 닉네임
- * @param profileImageUrl ACTIVE 회원의 프로필 이미지 URL
+ * @param profileImageUrl ACTIVE 회원의 프로필 이미지 URL. 서명 실패 시 null
  */
 public record SocialLoginResult(
     String signupToken,
@@ -23,7 +23,7 @@ public record SocialLoginResult(
    * @param signupTokenExpiresIn 가입 토큰 만료기간
    * @param tokens 로그인 완료 토큰 쌍
    * @param nickname 가입 완료 닉네임
-   * @param profileImageUrl 프로필 이미지 URL
+   * @param profileImageUrl 프로필 이미지 URL. 서명 실패 시 null
    * @throws IllegalArgumentException 결과 상태에 맞지 않는 필드 조합일 때
    */
   public SocialLoginResult {
@@ -40,8 +40,7 @@ public record SocialLoginResult(
         || tokens == null
         || nickname == null
         || nickname.isBlank()
-        || profileImageUrl == null
-        || profileImageUrl.isBlank()) {
+        || (profileImageUrl != null && profileImageUrl.isBlank())) {
       throw new IllegalArgumentException("로그인 완료 결과의 필드가 올바르지 않습니다.");
     }
   }
@@ -62,7 +61,7 @@ public record SocialLoginResult(
    *
    * @param tokens Access·Refresh Token 및 TTL
    * @param nickname 사용자 닉네임
-   * @param profileImageUrl 프로필 이미지 URL
+   * @param profileImageUrl 프로필 이미지 URL. 서명 실패 시 null
    * @return ACTIVE 결과
    */
   public static SocialLoginResult active(

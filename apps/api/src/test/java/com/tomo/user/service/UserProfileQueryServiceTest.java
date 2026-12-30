@@ -48,12 +48,13 @@ class UserProfileQueryServiceTest {
     when(user.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);
     when(user.getNickname()).thenReturn("집중토모");
     when(user.getProfileImage()).thenReturn(IMAGE_URL);
+    when(user.getProfileImagePublicId()).thenReturn("key");
 
     // when
     UserProfileDetails result = service.getActiveUserProfile(USER_ID);
 
     // then
-    assertThat(result).isEqualTo(new UserProfileDetails("집중토모", IMAGE_URL));
+    assertThat(result).isEqualTo(new UserProfileDetails("집중토모", IMAGE_URL, "key"));
   }
 
   @ParameterizedTest

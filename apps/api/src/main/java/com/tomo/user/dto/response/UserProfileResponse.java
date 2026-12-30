@@ -21,8 +21,9 @@ public record UserProfileResponse(
     @Schema(
             description =
                 """
-                DB에 저장된 프로필 이미지 URL
-                - 등록된 이미지가 없으면 `null`
+                프로필 이미지 URL
+                - 운영 환경에서 기본 1시간 동안 유효
+                - 서명 실패 또는 기존 이미지 정보 누락 시 `null`
                 """,
             example = "https://cdn.example.com/profile/user01.png",
             nullable = true,

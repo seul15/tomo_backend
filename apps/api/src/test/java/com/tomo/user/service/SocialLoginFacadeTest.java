@@ -9,12 +9,14 @@ import com.tomo.common.auth.exception.AuthErrorCode;
 import com.tomo.common.auth.token.SignupTokenProvider;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
+import com.tomo.integration.storage.ProfileImageClient;
 import com.tomo.user.client.SocialProviderClient;
 import com.tomo.user.entity.AccountStatus;
 import com.tomo.user.entity.SocialProvider;
 import com.tomo.user.service.SocialAccountService.Account;
 import com.tomo.user.service.model.SocialLoginResult;
 import com.tomo.user.service.model.TokenRefreshResult;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,6 +28,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
 class SocialLoginFacadeTest {
+  @Mock private ProfileImageClient.Signer images;
+  @Mock private ProfileImageClient publicImages;
   @Mock private SocialProviderClient google;
   @Mock private SocialAccountService accounts;
   @Mock private SignupTokenProvider signup;
@@ -42,7 +46,8 @@ class SocialLoginFacadeTest {
             signup,
             session,
             Duration.ofMinutes(10),
-            "https://res.cloudinary.com/tomo/default.png");
+            new ProfileImageService(
+                publicImages, "https://res.cloudinary.com/tomo/default.png", null));
   }
 
   @Test
@@ -54,7 +59,7 @@ class SocialLoginFacadeTest {
     when(accounts.findOrCreate(
             SocialProvider.GOOGLE,
             new SocialProviderClient.Identity("google-sub", "user@example.com", false)))
-        .thenReturn(new Account("user-1", AccountStatus.PENDING, null, null));
+        .thenReturn(new Account("user-1", AccountStatus.PENDING, null, null, null));
     when(signup.issue("user-1")).thenReturn("signup-token");
 
     // when
@@ -75,7 +80,7 @@ class SocialLoginFacadeTest {
         .thenReturn(new SocialProviderClient.Identity("google-sub", null, false));
     when(accounts.findOrCreate(
             SocialProvider.GOOGLE, new SocialProviderClient.Identity("google-sub", null, false)))
-        .thenReturn(new Account("user-1", AccountStatus.ACTIVE, "토모", null));
+        .thenReturn(new Account("user-1", AccountStatus.ACTIVE, "토모", null, null));
     when(session.issueForActiveUser("user-1"))
         .thenReturn(new TokenRefreshResult("access", "refresh", 3600, 604800));
 
@@ -97,7 +102,7 @@ class SocialLoginFacadeTest {
         .thenReturn(new SocialProviderClient.Identity("google-sub", null, false));
     when(accounts.findOrCreate(
             SocialProvider.GOOGLE, new SocialProviderClient.Identity("google-sub", null, false)))
-        .thenReturn(new Account("user-1", AccountStatus.BAN, null, null));
+        .thenReturn(new Account("user-1", AccountStatus.BAN, null, null, null));
 
     // when
     // then
@@ -114,12 +119,17 @@ class SocialLoginFacadeTest {
     // given
     SocialLoginFacade invalidConfigFacade =
         new SocialLoginFacade(
-            List.of(google), accounts, signup, session, Duration.ofMinutes(10), "");
+            List.of(google),
+            accounts,
+            signup,
+            session,
+            Duration.ofMinutes(10),
+            new ProfileImageService(publicImages, "", null));
     when(google.authenticateAuthorizationCode("code", "verifier", null))
         .thenReturn(new SocialProviderClient.Identity("google-sub", null, false));
     when(accounts.findOrCreate(
             SocialProvider.GOOGLE, new SocialProviderClient.Identity("google-sub", null, false)))
-        .thenReturn(new Account("user-1", AccountStatus.ACTIVE, "토모", null));
+        .thenReturn(new Account("user-1", AccountStatus.ACTIVE, "토모", null, null));
 
     // when
     // then
@@ -128,5 +138,31 @@ class SocialLoginFacadeTest {
             BusinessException.class,
             ex -> assertThat(ex.getErrorCode()).isEqualTo(CommonErrorCode.INTERNAL_SERVER_ERROR));
     verifyNoInteractions(session);
+  }
+
+  @Test
+  @DisplayName("운영 서명 실패 시에도 활성 회원의 토큰을 반환한다")
+  void loginSurvivesSigningFailure() throws IOException {
+    // given
+    SocialLoginFacade prod =
+        new SocialLoginFacade(
+            List.of(google),
+            accounts,
+            signup,
+            session,
+            Duration.ofMinutes(10),
+            new ProfileImageService(publicImages, "", images));
+    var identity = new SocialProviderClient.Identity("google-sub", null, false);
+    when(google.authenticateAuthorizationCode("code", "verifier", null)).thenReturn(identity);
+    when(accounts.findOrCreate(SocialProvider.GOOGLE, identity))
+        .thenReturn(new Account("user-1", AccountStatus.ACTIVE, "토모", null, "key"));
+    when(images.signUrl("key")).thenThrow(new IOException());
+    when(session.issueForActiveUser("user-1"))
+        .thenReturn(new TokenRefreshResult("access", "refresh", 3600, 604800));
+    // when
+    SocialLoginResult result = prod.loginGoogle("code", "verifier", null);
+    // then
+    assertThat(result.tokens().accessToken()).isEqualTo("access");
+    assertThat(result.profileImageUrl()).isNull();
   }
 }

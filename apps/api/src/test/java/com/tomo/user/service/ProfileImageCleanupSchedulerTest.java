@@ -8,9 +8,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.tomo.integration.storage.CloudinaryProfileImageClient;
-import com.tomo.integration.storage.CloudinaryProfileImageClient.Asset;
-import com.tomo.integration.storage.CloudinaryProfileImageClient.AssetPage;
+import com.tomo.integration.storage.ProfileImageClient;
+import com.tomo.integration.storage.ProfileImageClient.Asset;
+import com.tomo.integration.storage.ProfileImageClient.AssetPage;
 import com.tomo.user.entity.AccountStatus;
 import com.tomo.user.repository.UserRepository;
 import java.time.Clock;
@@ -31,7 +31,7 @@ class ProfileImageCleanupSchedulerTest {
   private static final Clock CLOCK =
       Clock.fixed(Instant.parse("2026-11-29T00:00:00Z"), ZoneOffset.UTC);
 
-  @Mock private CloudinaryProfileImageClient client;
+  @Mock private ProfileImageClient client;
   @Mock private UserRepository userRepository;
   @Mock private RedissonClient redissonClient;
   @Mock private RLock lock;
@@ -48,9 +48,9 @@ class ProfileImageCleanupSchedulerTest {
         .thenReturn(
             new AssetPage(
                 List.of(
-                    new Asset("tomo/profiles/old", Instant.parse("2026-11-27T00:00:00Z")),
-                    new Asset("tomo/profiles/referenced", Instant.parse("2026-11-27T00:00:00Z")),
-                    new Asset("tomo/profiles/recent", Instant.parse("2026-11-29T00:00:00Z"))),
+                    expired("old"),
+                    expired("referenced"),
+                    new Asset("tomo/profiles/recent", Instant.parse("2026-11-29T00:00:00Z"), null)),
                 null));
 
     when(userRepository.existsByProfileImagePublicIdAndAccountStatusNot(
@@ -64,9 +64,11 @@ class ProfileImageCleanupSchedulerTest {
     scheduler.cleanUnreferencedImages();
 
     // then
-    verify(client).delete("tomo/profiles/old");
-    verify(client, never()).delete("tomo/profiles/referenced");
-    verify(client, never()).delete("tomo/profiles/recent");
+    verify(client).deleteListed(expired("old"));
+    verify(client, never()).deleteListed(expired("referenced"));
+    verify(client, never())
+        .deleteListed(
+            new Asset("tomo/profiles/recent", Instant.parse("2026-11-29T00:00:00Z"), null));
     verify(lock).unlock();
   }
 
@@ -89,24 +91,16 @@ class ProfileImageCleanupSchedulerTest {
   }
 
   @Test
-  @DisplayName("Cloudinary 목록이 여러 페이지이면 마지막 페이지까지 정리한다")
+  @DisplayName("이미지 목록이 여러 페이지이면 마지막 페이지까지 정리한다")
   void deletesAssetsAcrossPages() throws Exception {
     // given
     when(redissonClient.getLock("tomo:profile-image:cleanup")).thenReturn(lock);
     when(lock.tryLock(0, TimeUnit.SECONDS)).thenReturn(true);
     when(lock.isHeldByCurrentThread()).thenReturn(true);
 
-    when(client.list(null))
-        .thenReturn(
-            new AssetPage(
-                List.of(new Asset("tomo/profiles/first", Instant.parse("2026-11-27T00:00:00Z"))),
-                "next-page"));
+    when(client.list(null)).thenReturn(new AssetPage(List.of(expired("first")), "next-page"));
 
-    when(client.list("next-page"))
-        .thenReturn(
-            new AssetPage(
-                List.of(new Asset("tomo/profiles/second", Instant.parse("2026-11-27T00:00:00Z"))),
-                null));
+    when(client.list("next-page")).thenReturn(new AssetPage(List.of(expired("second")), null));
 
     ProfileImageCleanupScheduler scheduler =
         new ProfileImageCleanupScheduler(client, userRepository, redissonClient, CLOCK);
@@ -117,8 +111,8 @@ class ProfileImageCleanupSchedulerTest {
     // then
     verify(client).list(null);
     verify(client).list("next-page");
-    verify(client).delete("tomo/profiles/first");
-    verify(client).delete("tomo/profiles/second");
+    verify(client).deleteListed(expired("first"));
+    verify(client).deleteListed(expired("second"));
     verify(lock).unlock();
   }
 
@@ -131,14 +125,9 @@ class ProfileImageCleanupSchedulerTest {
     when(lock.isHeldByCurrentThread()).thenReturn(true);
 
     when(client.list(null))
-        .thenReturn(
-            new AssetPage(
-                List.of(
-                    new Asset("tomo/profiles/failed", Instant.parse("2026-11-27T00:00:00Z")),
-                    new Asset("tomo/profiles/next", Instant.parse("2026-11-27T00:00:00Z"))),
-                null));
+        .thenReturn(new AssetPage(List.of(expired("failed"), expired("next")), null));
 
-    doThrow(new java.io.IOException("삭제 실패")).when(client).delete("tomo/profiles/failed");
+    doThrow(new java.io.IOException("삭제 실패")).when(client).deleteListed(expired("failed"));
 
     ProfileImageCleanupScheduler scheduler =
         new ProfileImageCleanupScheduler(client, userRepository, redissonClient, CLOCK);
@@ -147,8 +136,12 @@ class ProfileImageCleanupSchedulerTest {
     scheduler.cleanUnreferencedImages();
 
     // then
-    verify(client).delete("tomo/profiles/failed");
-    verify(client).delete("tomo/profiles/next");
+    verify(client).deleteListed(expired("failed"));
+    verify(client).deleteListed(expired("next"));
     verify(lock).unlock();
+  }
+
+  private static Asset expired(String name) {
+    return new Asset("tomo/profiles/" + name, Instant.parse("2026-11-27T00:00:00Z"), null);
   }
 }

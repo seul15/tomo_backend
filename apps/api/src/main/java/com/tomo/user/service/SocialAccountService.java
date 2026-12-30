@@ -75,7 +75,11 @@ public class SocialAccountService {
           socialIdentityRepository.updateEmail(user.getId(), profile.email());
         }
         return new Account(
-            user.getId(), user.getAccountStatus(), user.getNickname(), user.getProfileImage());
+            user.getId(),
+            user.getAccountStatus(),
+            user.getNickname(),
+            user.getProfileImage(),
+            user.getProfileImagePublicId());
       }
 
       // DELETE 회원의 이전 소셜 연결이 여전히 존재하는지 확인한다.
@@ -105,7 +109,7 @@ public class SocialAccountService {
       throw exception;
     }
 
-    return new Account(pending.getId(), AccountStatus.PENDING, null, null);
+    return new Account(pending.getId(), AccountStatus.PENDING, null, null, null);
   }
 
   /**
@@ -114,10 +118,15 @@ public class SocialAccountService {
    * @param userId 회원 ID
    * @param status 가입 상태
    * @param nickname 가입 완료 닉네임
+   * @param profileImagePublicId 저장소 파일 식별자
    * @param profileImageUrl 프로필 이미지 URL
    */
   public record Account(
-      String userId, AccountStatus status, String nickname, String profileImageUrl) {}
+      String userId,
+      AccountStatus status,
+      String nickname,
+      String profileImageUrl,
+      String profileImagePublicId) {}
 
   /**
    * 탈퇴 회원의 소셜 연결을 제거한다.

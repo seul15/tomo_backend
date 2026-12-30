@@ -39,11 +39,6 @@ tomo:
   redis:
     redisson:
       enabled: false
-  profile:
-    cloudinary:
-      cloud-name: ""
-      api-key: ""
-      api-secret: ""
 
 management:
   endpoints:

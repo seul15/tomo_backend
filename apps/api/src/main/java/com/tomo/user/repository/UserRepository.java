@@ -129,7 +129,7 @@ public interface UserRepository extends JpaRepository<User, String> {
       String nickname, String userId, AccountStatus excludedStatus);
 
   /**
-   * Cloudinary 이미지가 활성 또는 이용 제한 계정에서 참조되는지 확인한다.
+   * 프로필 이미지가 활성 또는 이용 제한 계정에서 참조되는지 확인한다.
    *
    * @param publicId 저장소의 public ID
    * @param excludedStatus 참조 대상에서 제외할 회원 상태

@@ -2,7 +2,7 @@ package com.tomo.user.service;
 
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
-import com.tomo.integration.storage.CloudinaryProfileImageClient;
+import com.tomo.integration.storage.ProfileImageClient;
 import com.tomo.user.exception.ProfileImageErrorCode;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.awt.image.BufferedImage;
@@ -15,6 +15,7 @@ import javax.imageio.stream.ImageInputStream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 
 /** 가입과 프로필 변경에서 같은 파일 검사·업로드·삭제 정책을 재사용한다. */
@@ -24,38 +25,41 @@ public class ProfileImageService {
   private static final long MAX_SIZE_BYTES = 5L * 1024 * 1024;
   private static final int MAX_SIDE = 4096;
 
-  private final CloudinaryProfileImageClient client;
+  private final ProfileImageClient client;
   private final String defaultImageUrl;
+  private final ProfileImageClient.Signer signer;
 
   /**
    * 클라우드 저장소 연동과 기본 프로필 이미지 URL을 주입받는다.
    *
-   * @param client Cloudinary SDK 연동
-   * @param defaultImageUrl 서비스가 제공하는 기본 프로필 이미지 URL
+   * @param signer 비공개 저장소의 URL 서명 기능. 영구 URL을 사용하는 환경에서는 null
+   * @param client 이미지 저장소 SDK 연동
+   * @param defaultImageUrl 서비스가 제공하는 기본 프로필 이미지 URL. 비공개 저장소에서는 사용하지 않는다
    */
   @SuppressFBWarnings(
       value = "EI_EXPOSE_REP2",
-      justification = "Spring이 관리하는 Cloudinary 연동 Bean을 주입받으며 외부에 참조를 반환하지 않는다.")
+      justification = "Spring이 관리하는 이미지 저장소 연동 Bean을 주입받으며 외부에 참조를 반환하지 않는다.")
   public ProfileImageService(
-      CloudinaryProfileImageClient client,
-      @Value("${tomo.profile.default-image-url:}") String defaultImageUrl) {
+      ProfileImageClient client,
+      @Value("${tomo.profile.default-image-url:}") String defaultImageUrl,
+      @Nullable ProfileImageClient.Signer signer) {
     this.client = client;
-    this.defaultImageUrl = defaultImageUrl;
+    this.signer = signer;
+    this.defaultImageUrl = signer == null ? defaultImageUrl : null;
   }
 
   /**
-   * 선택 이미지가 없으면 기본 URL을 반환하고, 있으면 유효성 검증 후 업로드한다.
+   * 선택 이미지가 없으면 기본 이미지 저장 정보를 반환하고, 있으면 검증 후 업로드한다.
+   *
+   * <p>비공개 저장소에서는 URL을 저장하지 않고 응답 시점에만 서명한다.
    *
    * @param file 검증할 선택 파일 정보. null은 정상적인 이미지 미등록
-   * @return 서버가 저장할 이미지 URL 및 public ID
+   * @return 영구 URL과 파일 식별자. 비공개 기본 이미지는 두 값 모두 null
    * @throws BusinessException 파일이 무효이거나 이미지 저장소에서 실패한 경우
    */
   public StoredImage uploadOrDefault(UploadFile file) {
     if (file == null) {
-      if (defaultImageUrl == null || defaultImageUrl.isBlank()) {
-        throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
-      }
-      return new StoredImage(defaultImageUrl, null);
+      return defaultImage();
     }
     byte[] bytes = file.bytes();
 
@@ -66,13 +70,60 @@ public class ProfileImageService {
       throw new BusinessException(ProfileImageErrorCode.IMAGE_FILE_TOO_LARGE);
     }
 
-    validateFile(file.filename(), file.contentType(), bytes);
+    String verifiedType = validateFile(file.filename(), file.contentType(), bytes);
     try {
-      CloudinaryProfileImageClient.UploadedImage result = client.upload(bytes);
+      ProfileImageClient.UploadedImage result = client.upload(bytes, verifiedType);
       return new StoredImage(result.url(), result.publicId());
     } catch (IOException | RuntimeException exception) {
-      LOG.error("프로필 이미지 업로드 실패", exception);
+      LOG.error("프로필 이미지 업로드 실패. type={}", exception.getClass().getSimpleName());
       throw new BusinessException(ProfileImageErrorCode.IMAGE_UPLOAD_FAILED);
+    }
+  }
+
+  private StoredImage defaultImage() {
+    if (defaultImageUrl != null && defaultImageUrl.isBlank()) {
+      throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
+    }
+    return new StoredImage(defaultImageUrl, null);
+  }
+
+  /**
+   * 인증 완료 회원의 기존 기본 이미지 대체 정책을 적용한다.
+   *
+   * @param url 저장된 이미지 주소
+   * @param publicId 저장소 식별자
+   * @return 표시용 주소. 서명 장애 시 null
+   */
+  public String loginUrl(String url, String publicId) {
+    if ((url == null || url.isBlank()) && defaultImageUrl != null) {
+      url = defaultImage().url();
+    }
+    return displayUrl(url, publicId);
+  }
+
+  /**
+   * 비공개 저장소의 임시 주소는 응답에만 포함한다.
+   *
+   * @param url DB에 저장된 영구 주소
+   * @param publicId 사용자 이미지 식별자 또는 null
+   * @return 표시용 주소. 서명 실패 또는 기존 미등록 데이터는 null
+   */
+  public String displayUrl(String url, String publicId) {
+    if (signer == null) {
+      return url;
+    }
+    try {
+      return signer.signUrl(publicId);
+    } catch (IOException exception) {
+      Throwable cause = exception.getCause();
+      // 서명 URL과 IAM 응답에 포함될 수 있는 인증 정보를 로그에서 제외한다.
+      LOG.warn(
+          "프로필 이미지 URL 발급 실패. type={}, cause={}",
+          cause == null ? exception.getClass().getSimpleName() : cause.getClass().getSimpleName(),
+          cause == null || cause.getCause() == null
+              ? "none"
+              : cause.getCause().getClass().getSimpleName());
+      return null;
     }
   }
 
@@ -90,7 +141,7 @@ public class ProfileImageService {
     try {
       client.delete(publicId);
     } catch (Exception exception) {
-      LOG.warn("프로필 이미지 보상 삭제 실패. 주기적 정리 대상", exception);
+      LOG.warn("프로필 이미지 보상 삭제 실패. 주기적 정리 대상. type={}", exception.getClass().getSimpleName());
     }
   }
 
@@ -99,10 +150,11 @@ public class ProfileImageService {
    *
    * @param filename 원본 파일명
    * @param contentType 요청에서 전달한 MIME 타입
+   * @return 디코딩 결과와 일치하는 표준 MIME 타입
    * @param bytes 이미지 파일 바이트
    * @throws BusinessException 지원하지 않는 형식이거나 이미지가 유효하지 않은 경우
    */
-  private static void validateFile(String filename, String contentType, byte[] bytes) {
+  private static String validateFile(String filename, String contentType, byte[] bytes) {
     if (filename == null || filename.isBlank()) {
       throw new BusinessException(ProfileImageErrorCode.UNSUPPORTED_IMAGE_FORMAT);
     }
@@ -171,6 +223,7 @@ public class ProfileImageService {
         if (decoded == null) {
           throw new BusinessException(ProfileImageErrorCode.INVALID_IMAGE_FILE);
         }
+        return "image/" + expected.toLowerCase(Locale.ROOT);
       } finally {
         reader.dispose();
       }
@@ -328,7 +381,7 @@ public class ProfileImageService {
   /**
    * 사용자 테이블에 함께 저장할 이미지 정보.
    *
-   * @param url 서비스 기본 또는 업로드 이미지 URL
+   * @param url 영구 URL. 서명이 필요한 저장소에서는 null
    * @param publicId 업로드 파일 식별자. 기본 이미지는 null
    */
   public record StoredImage(String url, String publicId) {}

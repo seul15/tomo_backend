@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -39,7 +40,7 @@ class CloudinaryProfileImageClientTest {
 
   @BeforeEach
   void setUp() {
-    client = new CloudinaryProfileImageClient(cloudinary);
+    client = new CloudinaryProfileImageClient(cloudinary, "tomo/profiles");
   }
 
   @Test
@@ -51,7 +52,8 @@ class CloudinaryProfileImageClientTest {
                 "secure_url", IMAGE_URL,
                 "public_id", PUBLIC_ID));
 
-    CloudinaryProfileImageClient.UploadedImage result = client.upload(new byte[] {1, 2, 3});
+    CloudinaryProfileImageClient.UploadedImage result =
+        client.upload(new byte[] {1, 2, 3}, "image/png");
 
     assertThat(result.url()).isEqualTo(IMAGE_URL);
     assertThat(result.publicId()).isEqualTo(PUBLIC_ID);
@@ -71,7 +73,8 @@ class CloudinaryProfileImageClientTest {
     when(cloudinary.uploader()).thenReturn(uploader);
     when(uploader.upload(any(byte[].class), anyMap())).thenReturn(Map.of("secure_url", IMAGE_URL));
 
-    assertThatThrownBy(() -> client.upload(new byte[] {1})).isInstanceOf(IOException.class);
+    assertThatThrownBy(() -> client.upload(new byte[] {1}, "image/png"))
+        .isInstanceOf(IOException.class);
   }
 
   @Test
@@ -80,7 +83,8 @@ class CloudinaryProfileImageClientTest {
     when(uploader.upload(any(byte[].class), anyMap()))
         .thenReturn(Map.of("secure_url", IMAGE_URL, "public_id", "other-folder/test"));
 
-    assertThatThrownBy(() -> client.upload(new byte[] {1})).isInstanceOf(IOException.class);
+    assertThatThrownBy(() -> client.upload(new byte[] {1}, "image/png"))
+        .isInstanceOf(IOException.class);
   }
 
   @Test
@@ -88,7 +92,8 @@ class CloudinaryProfileImageClientTest {
     when(cloudinary.uploader()).thenReturn(uploader);
     when(uploader.upload(any(byte[].class), anyMap())).thenThrow(new IOException("upload failed"));
 
-    assertThatThrownBy(() -> client.upload(new byte[] {1})).isInstanceOf(IOException.class);
+    assertThatThrownBy(() -> client.upload(new byte[] {1}, "image/png"))
+        .isInstanceOf(IOException.class);
   }
 
   @Test
@@ -180,7 +185,8 @@ class CloudinaryProfileImageClientTest {
     var assets = new ArrayList<CloudinaryProfileImageClient.Asset>();
 
     assets.add(
-        new CloudinaryProfileImageClient.Asset(PUBLIC_ID, Instant.parse("2026-11-28T00:00:00Z")));
+        new CloudinaryProfileImageClient.Asset(
+            PUBLIC_ID, Instant.parse("2026-11-28T00:00:00Z"), null));
 
     var page = new CloudinaryProfileImageClient.AssetPage(assets, null);
 
@@ -189,5 +195,29 @@ class CloudinaryProfileImageClientTest {
     assertThat(page.assets()).hasSize(1);
     assertThatThrownBy(() -> page.assets().clear())
         .isInstanceOf(UnsupportedOperationException.class);
+  }
+
+  @Test
+  @DisplayName("로컬에서 개발 이미지 삭제를 거부하고 로컬 경로에만 업로드한다")
+  void localIsolation() throws Exception {
+    // given
+    var local = new CloudinaryProfileImageClient(cloudinary, "tomo/local/profiles");
+    when(cloudinary.uploader()).thenReturn(uploader);
+    when(uploader.upload(any(byte[].class), anyMap()))
+        .thenReturn(Map.of("secure_url", IMAGE_URL, "public_id", "tomo/local/profiles/test"));
+    // when
+    var image = local.upload(new byte[] {1}, "image/png");
+    // then
+    assertThat(image.publicId()).isEqualTo("tomo/local/profiles/test");
+    verify(uploader)
+        .upload(
+            any(byte[].class),
+            argThat(
+                options ->
+                    "tomo/local/profiles".equals(options.get("asset_folder"))
+                        && options.get("public_id").toString().startsWith("tomo/local/profiles/")));
+    assertThatThrownBy(() -> local.delete(PUBLIC_ID)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> client.delete(image.publicId()))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 }

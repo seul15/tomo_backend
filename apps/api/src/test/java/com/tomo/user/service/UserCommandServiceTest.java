@@ -27,6 +27,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -264,5 +267,22 @@ class UserCommandServiceTest {
     when(user.getProfileImage()).thenReturn("old-url");
     when(user.getProfileImagePublicId()).thenReturn("old-id");
     return user;
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = "tomo/profiles/new.png")
+  @DisplayName("운영 이미지 변경과 기본 이미지 복원 시 영구 URL 없이 식별자만 반영한다")
+  void storesObjectKeyOnly(String key) {
+    // given
+    User user = activeUser();
+    when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
+    when(userRepository.updateActiveProfile(USER_ID, "OldTomo", null, key, NOW)).thenReturn(1);
+    // when
+    String previous =
+        service.updateProfile(USER_ID, null, new ProfileImageService.StoredImage(null, key));
+    // then
+    assertThat(previous).isEqualTo("old-id");
+    verify(userRepository).updateActiveProfile(USER_ID, "OldTomo", null, key, NOW);
   }
 }

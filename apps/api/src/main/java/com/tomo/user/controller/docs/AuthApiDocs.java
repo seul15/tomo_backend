@@ -542,6 +542,7 @@ public interface AuthApiDocs {
                   ### 응답 및 프론트 연동
                   - 신규 회원과 기존 회원 모두 HTTP 200을 반환하며, 가입 대기 응답에는 Access Token과 Refresh Token 없이 `signupToken`과 `signupTokenExpiresIn`만 포함됩니다.
                   - 로그인 완료 응답에는 `accessToken`, `refreshToken`, 각 토큰의 만료기간과 `user`(`role`, `nickname`, `profileImageUrl`)가 포함되며 저장된 프로필 이미지가 없으면 설정된 기본 프로필 이미지 URL을 사용합니다.
+                  - 운영 환경의 이미지 URL은 기본 1시간 동안 유효하며 서명 실패 시에도 로그인은 성공하고 `profileImageUrl`은 `null`입니다.
                   - 프론트에서는 `data.signupToken` 또는 `data.accessToken`의 존재 여부로 결과를 구분하고, 로그인 완료 후 Access Token을 인증이 필요한 API의 Bearer 토큰으로 사용합니다.
 
                   ### 오류 코드
@@ -780,6 +781,7 @@ public interface AuthApiDocs {
                   ### 응답 및 프론트 연동
                   - 가입 대기와 로그인 완료 모두 HTTP 200을 반환하며, 가입 대기 응답에는 `signupToken`과 `signupTokenExpiresIn`을 반환합니다.
                   - 로그인 완료 응답에는 `accessToken`, `refreshToken`, 각 만료기간과 `user`(`role`, `nickname`, `profileImageUrl`)를 반환하며 저장된 프로필 이미지가 없으면 설정된 기본 프로필 이미지 URL을 사용합니다.
+                  - 운영 환경의 이미지 URL은 기본 1시간 동안 유효하며 서명 실패 시에도 로그인은 성공하고 `profileImageUrl`은 `null`입니다.
                   - 프론트에서는 `data.signupToken` 또는 `data.accessToken`의 존재 여부로 결과를 구분하고, 로그인 완료 후 Access Token을 인증이 필요한 API의 Bearer 토큰으로 사용합니다.
 
                   ### 오류 코드

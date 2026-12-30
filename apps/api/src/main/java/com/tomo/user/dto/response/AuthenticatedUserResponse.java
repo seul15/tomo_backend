@@ -91,7 +91,13 @@ public record AuthenticatedUserResponse(
               requiredMode = Schema.RequiredMode.REQUIRED)
           String nickname,
       @Schema(
-              description = "사용자가 업로드한 프로필 이미지 URL 또는 서비스 기본 프로필 이미지 URL",
+              description =
+                  """
+                  사용자 또는 기본 프로필 이미지 URL
+                  - 운영 환경에서 기본 1시간 동안 유효
+                  - 서명 실패 시 `null`
+                  """,
+              nullable = true,
               example = "https://res.cloudinary.com/example/image/upload/tomo/default-profile.png",
               requiredMode = Schema.RequiredMode.REQUIRED)
           String profileImageUrl) {}

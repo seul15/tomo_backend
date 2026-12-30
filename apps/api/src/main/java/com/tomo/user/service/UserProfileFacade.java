@@ -2,7 +2,6 @@ package com.tomo.user.service;
 
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
-import com.tomo.notification.service.NotificationSettingsAccessService;
 import com.tomo.notification.service.NotificationSettingsAccessService.Settings;
 import com.tomo.user.service.model.SocialIdentityDetails;
 import com.tomo.user.service.model.UserProfileDetails;
@@ -12,40 +11,31 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /** 사용자 계정·프로필 조회 및 프로필 수정 흐름을 조정한다. */
 @Service
 public class UserProfileFacade {
   private static final Logger LOG = LoggerFactory.getLogger(UserProfileFacade.class);
 
-  private final UserProfileQueryService userProfileQueryService;
-  private final SocialIdentityQueryService socialIdentityQueryService;
+  private final UserProfileReadService profileReadService;
   private final UserCommandService userCommandService;
   private final ProfileImageService profileImageService;
-  private final NotificationSettingsAccessService notificationSettingsAccessService;
 
   /**
    * 프로필 조회·수정 및 외부 이미지 처리에 필요한 서비스를 주입받는다.
    *
-   * @param userProfileQueryService 사용자 프로필 조회 서비스
-   * @param socialIdentityQueryService 소셜 계정 조회 서비스
+   * @param profileReadService 사용자 프로필 조회 서비스
    * @param userCommandService 회원 프로필 변경 서비스
    * @param profileImageService 프로필 이미지 검증·업로드 서비스
-   * @param notificationSettingsAccessService 수신 설정 조회 계약
    */
   @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
   public UserProfileFacade(
-      UserProfileQueryService userProfileQueryService,
-      SocialIdentityQueryService socialIdentityQueryService,
+      UserProfileReadService profileReadService,
       UserCommandService userCommandService,
-      ProfileImageService profileImageService,
-      NotificationSettingsAccessService notificationSettingsAccessService) {
-    this.userProfileQueryService = userProfileQueryService;
-    this.socialIdentityQueryService = socialIdentityQueryService;
+      ProfileImageService profileImageService) {
+    this.profileReadService = profileReadService;
     this.userCommandService = userCommandService;
     this.profileImageService = profileImageService;
-    this.notificationSettingsAccessService = notificationSettingsAccessService;
   }
 
   /**
@@ -54,17 +44,15 @@ public class UserProfileFacade {
    * @param userId 인증된 사용자 ID
    * @return 전체 프로필 조회 결과
    */
-  @Transactional(readOnly = true)
   public UserProfileResult getMyProfile(String userId) {
-    UserProfileDetails profile = userProfileQueryService.getActiveUserProfile(userId);
-
-    SocialIdentityDetails social = socialIdentityQueryService.getProfileDetailsByUserId(userId);
-
-    Settings settings = notificationSettingsAccessService.getSettings(userId);
+    UserProfileReadService.Snapshot snapshot = profileReadService.read(userId);
+    UserProfileDetails profile = snapshot.profile();
+    SocialIdentityDetails social = snapshot.social();
+    Settings settings = snapshot.settings();
 
     return new UserProfileResult(
         profile.nickname(),
-        profile.profileImageUrl(),
+        profileImageService.displayUrl(profile.profileImageUrl(), profile.profileImagePublicId()),
         social.email(),
         social.provider(),
         settings.notificationEnabled(),

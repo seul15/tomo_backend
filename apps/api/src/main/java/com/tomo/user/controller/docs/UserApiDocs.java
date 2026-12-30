@@ -51,7 +51,7 @@ public interface UserApiDocs {
           - `request.agreements` (object, 필수): `age14OrOlder`(만 14세 이상 자기 확인), `termsAgreed`(서비스 이용약관 동의), `privacyAgreed`(개인정보 수집·이용 동의) 세 항목이 모두 `true`여야 하며 `agreementVersions`, 문서 ID, 문서 버전 번호는 전달하지 않습니다.
           - `file` (선택): JPG/JPEG·PNG·WebP 정적 이미지만 허용하며 5 MiB 이하, 가로·세로 각각 4,096픽셀 이하, 최대 픽셀 수·실제 파일 시그니처·디코딩 결과·확장자 일치를 검증합니다.
           - `file`은 손상·빈 파일·애니메이션 이미지를 허용하지 않고 2개 이상 전달하면 `400 INVALID_IMAGE_FILE`을 반환하며, MIME 타입이 없거나 `application/octet-stream`이면 실제 내용으로 검증하고 구체적인 MIME 타입이 있으면 실제 형식과 일치해야 합니다.
-          - 이미지 URL이나 Cloudinary public ID는 프론트에서 직접 입력받지 않으며 이미지 검증 오류는 400/413/415, Cloudinary 업로드 실패는 500으로 구분합니다.
+          - 이미지 URL이나 저장소 파일 식별자는 프론트에서 직접 입력받지 않으며 이미지 검증 오류는 400/413/415, 이미지 업로드 실패는 500으로 구분합니다.
           - 아래 JSON은 HTTP 전체 본문이 아니라 multipart의 `request` 파트 예시입니다.
 
           ```json
@@ -72,8 +72,9 @@ public interface UserApiDocs {
           - 닉네임은 서비스 정책 1.0.2 §13의 형식·금칙어·중복 조건을 적용합니다.
           - 서버가 `AGE_14_OR_OLDER`, `TERMS_AGREED`, `PRIVACY_AGREED` 각각의 현재 승인 문서 버전을 조회하며 약관 시행일은 가입 가능 여부 검증에 사용하지 않습니다.
           - 프로필과 동의·확인 이력 세 건을 저장하고 모든 DB 처리가 성공한 경우에만 `ACTIVE`로 전환하며 이미 가입 완료된 계정의 중복 요청은 새 프로필·동의 이력을 만들지 않습니다.
-          - `file`이 없으면 Cloudinary에 등록된 서비스 기본 프로필 이미지 URL을 적용하며 서비스 기본 이미지 파일은 삭제하지 않습니다.
-          - Cloudinary 업로드는 회원 DB 트랜잭션 밖에서 수행해 성공 시 이미지 URL과 public ID를 저장하고, 업로드 후 가입 DB 저장에 실패하면 신규 이미지를 보상 삭제하며 삭제 실패 파일은 미연결 파일 정리 대상으로 남깁니다.
+          - `file`이 없으면 서비스 기본 프로필 이미지를 적용하며 서비스 기본 이미지 파일은 삭제하지 않습니다.
+          - 운영 환경의 이미지 URL은 기본 1시간 동안 유효하며 서명 실패 시에도 가입은 성공하고 `profileImageUrl`은 `null`입니다.
+          - 이미지 업로드는 회원 DB 트랜잭션 밖에서 수행해 성공 시 파일 식별자를 저장하고, 업로드 후 가입 DB 저장에 실패하면 신규 이미지를 보상 삭제하며 삭제 실패 파일은 미연결 파일 정리 대상으로 남깁니다.
           - 소셜 로그인에서 검증되어 저장된 이메일은 가입 완료 후 프로필 조회에서 반환되며 이메일이 없어도 가입할 수 있습니다.
           - 가입 완료 DB 커밋 후 기존 세션 발급 기능으로 자동 로그인을 처리하며, DB 커밋 후 로그인 토큰 발급에 실패해도 완료된 가입 상태는 유지되어 사용자는 기존 Google·Kakao 소셜 로그인으로 다시 인증할 수 있습니다.
 
@@ -92,7 +93,7 @@ public interface UserApiDocs {
           - `409 CONCURRENT_REQUEST_CONFLICT`: 가입 완료 중 동시 요청 충돌
           - `413 IMAGE_FILE_TOO_LARGE`: 업로드 허용 용량 초과
           - `415 UNSUPPORTED_IMAGE_FORMAT`: 허용하지 않는 확장자·이미지 포맷·애니메이션
-          - `500 IMAGE_UPLOAD_FAILED`: Cloudinary 업로드 오류
+          - `500 IMAGE_UPLOAD_FAILED`: 이미지 업로드 오류
           - `500 INTERNAL_SERVER_ERROR`: 기타 서버 내부 오류
           """,
       security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
@@ -397,11 +398,11 @@ public interface UserApiDocs {
           - `ACTIVE` 상태의 회원만 프로필을 조회할 수 있으며 사용자 정보와 연결된 소셜 계정 정보를 함께 조회합니다.
           - 인증 단계에서 `ACTIVE` 계정과 로그인 세션의 유효성을 확인하며 실패하면 `401 INVALID_ACCESS_TOKEN`을 반환합니다.
           - 인증 이후 프로필 조회 단계에서 `ACTIVE` 상태가 아닌 것으로 확인되면 `403 PROFILE_VIEW_FORBIDDEN`을 반환하고 사용자 또는 소셜 계정 연결 정보가 없으면 `404 RESOURCE_NOT_FOUND`를 반환합니다.
-          - 소셜 로그인 성공 응답에서는 기본 프로필 이미지 URL을 적용할 수 있지만 이 조회 API는 DB에 저장된 이미지 값을 그대로 반환합니다.
+          - 운영 이미지 URL은 1시간 동안 유효하며 만료 시 내 정보를 다시 조회합니다.
 
           ### 응답 및 프론트 연동
           - `data`에는 `nickname`, `profileImageUrl`, `email`, `provider`(`GOOGLE` 또는 `KAKAO`), `notificationEnabled`, `pushEnabled`, `pushRegistrationVersion`이 포함되며 사용자 ID와 로그인 토큰은 포함되지 않습니다.
-          - `profileImageUrl`은 신규 가입 완료 시 이미지 파일을 등록하지 않았다면 서비스 기본 이미지 URL이 저장되나 기존 데이터에 값이 없는 경우 `null`일 수 있습니다.
+          - `profileImageUrl`은 기본 이미지 또는 업로드 이미지의 주소이며 서명 실패 또는 기존 데이터 누락 시 `null`일 수 있습니다.
           - `email`은 제공자가 검증한 이메일이 저장되며 저장된 이메일이 없거나 초기화된 경우 `null`일 수 있으므로 프론트에서는 `profileImageUrl`과 `email`의 `null` 상태를 처리해야 합니다.
           - `notificationEnabled`는 현재 To-do 알림 수신 설정으로 시스템 알림에는 적용하지 않으며 `pushEnabled`는 계정의 브라우저 푸시 수신 설정(기본 `false`)입니다.
           - `pushRegistrationVersion`은 현재 로그인 세션의 등록 변경 버전으로 변경 이력이 없으면 `null`이며 프론트에서 임의로 생성하지 않습니다.
@@ -567,7 +568,7 @@ public interface UserApiDocs {
           - 숫자 닉네임이나 문자열 Boolean 등의 암시적 타입 변환은 허용하지 않으며, 변경 요청이 없는 빈 요청·`{}`·`null` 닉네임만 전달·`false`만 전달 또는 `file`과 `resetProfileImage=true` 동시 전송은 `400 INVALID_REQUEST`를 반환합니다.
           - `file` (선택): JPG/JPEG·PNG·WebP 정적 이미지만 허용하며 5 MiB 이하, 가로·세로 각각 4,096픽셀 이하, 최대 픽셀 수·실제 파일 시그니처·디코딩 결과·확장자 일치를 검증합니다.
           - `file`은 손상·빈 파일·애니메이션을 허용하지 않고 2개 이상 전달하면 `400 INVALID_IMAGE_FILE`을 반환하며, MIME 타입이 없거나 `application/octet-stream`이면 실제 내용으로 검증하고 구체적인 MIME 타입이 있으면 실제 형식과 일치해야 합니다.
-          - 이미지 URL이나 Cloudinary public ID는 프론트에서 직접 입력받지 않으며 아래 JSON은 HTTP 전체 본문이 아닌 multipart의 `request` 파트 예시입니다.
+          - 이미지 URL이나 저장소 파일 식별자는 프론트에서 직접 입력받지 않으며 아래 JSON은 HTTP 전체 본문이 아닌 multipart의 `request` 파트 예시입니다.
 
           ```json
           {"nickname": "집중토모"}

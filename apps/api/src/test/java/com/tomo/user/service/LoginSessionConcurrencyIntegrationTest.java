@@ -124,6 +124,7 @@ import org.testcontainers.utility.DockerImageName;
   FirebaseInstallationDeletionService.class,
   UserCommandService.class,
   UserProfileFacade.class,
+  UserProfileReadService.class,
   NotificationFacade.class,
   NotificationService.class,
   NotificationSettingsService.class,

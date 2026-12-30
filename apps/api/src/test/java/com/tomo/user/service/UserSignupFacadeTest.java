@@ -211,4 +211,25 @@ class UserSignupFacadeTest {
   private static SignupProfileRequest validRequest() {
     return new SignupProfileRequest("집중토모", new SignupProfileRequest.Agreements(true, true, true));
   }
+
+  @Test
+  @DisplayName("가입 후 이미지 URL을 발급하지 못해도 자동 로그인과 등록 이미지를 유지한다")
+  void keepsSignupAfterSigningFailure() {
+    // given
+    when(signupTokenProvider.verify("jwt")).thenReturn("member");
+    when(nicknameService.validate("집중토모")).thenReturn("집중토모");
+    var file = new ProfileImageService.UploadFile("a.png", "image/png", new byte[] {1});
+    var image = new ProfileImageService.StoredImage(null, "key");
+    when(profileImageService.uploadOrDefault(file)).thenReturn(image);
+    when(loginSessionFacade.issueForActiveUser("member"))
+        .thenReturn(new TokenRefreshResult("access", "refresh", 3600, 604800));
+    when(profileImageService.displayUrl(null, "key")).thenReturn(null);
+    // when
+    var result = facade.completeSignup("Bearer jwt", "집중토모", true, true, true, file);
+    // then
+    assertThat(result.tokens().accessToken()).isEqualTo("access");
+    assertThat(result.profileImageUrl()).isNull();
+    verify(userSignupService).completeSignup("member", "집중토모", image);
+    verify(profileImageService, never()).deleteQuietly("key");
+  }
 }

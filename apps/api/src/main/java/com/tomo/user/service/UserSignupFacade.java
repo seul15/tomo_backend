@@ -110,7 +110,8 @@ public class UserSignupFacade {
 
       LOG.info("회원가입 완료 및 자동 로그인 성공");
 
-      return new SignupResult(tokens, nickname, image.url());
+      return new SignupResult(
+          tokens, nickname, profileImageService.displayUrl(image.url(), image.publicId()));
     } catch (RuntimeException exception) {
       LOG.warn("회원가입 DB 반영 후 자동 로그인 실패. 소셜 재로그인 필요");
       throw exception;

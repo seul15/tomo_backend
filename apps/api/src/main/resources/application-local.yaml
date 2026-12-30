@@ -84,6 +84,7 @@ tomo:
   profile:
     default-image-url: ${CLOUDINARY_DEFAULT_PROFILE_URL:}
     cloudinary:
+      folder: tomo/local/profiles
       cloud-name: ${CLOUDINARY_CLOUD_NAME:}
       api-key: ${CLOUDINARY_API_KEY:}
       api-secret: ${CLOUDINARY_API_SECRET:}

@@ -20,7 +20,7 @@ import com.tomo.common.auth.token.AccessTokenProvider;
 import com.tomo.common.auth.token.SignupTokenProvider;
 import com.tomo.focus.service.FocusSessionOutboxScheduler;
 import com.tomo.focus.service.FocusSessionRecoveryScheduler;
-import com.tomo.integration.storage.CloudinaryProfileImageClient;
+import com.tomo.integration.storage.ProfileImageClient;
 import com.tomo.notification.service.NotificationScheduler;
 import com.tomo.user.client.SocialOauthHttpClient;
 import com.tomo.user.entity.LoginSession;
@@ -162,7 +162,7 @@ abstract class UserQaSupport {
   @Autowired StringRedisTemplate redis;
 
   @MockitoBean SocialOauthHttpClient oauth;
-  @MockitoBean CloudinaryProfileImageClient images;
+  @MockitoBean ProfileImageClient images;
   @MockitoSpyBean RefreshTokenService refreshTokens;
 
   private final List<String> createdUserIds = new ArrayList<>();

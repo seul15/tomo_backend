@@ -81,7 +81,7 @@ public class UserSignupService {
   /**
    * 회원 프로필·약관 이력·활성 상태·기본 알림 설정을 원자적으로 저장한다.
    *
-   * <p>Cloudinary 업로드는 호출 전에 완료되어야 한다. 닉네임 중복 조회는 편의 검증이며 최종 동시성 보호는 DB UNIQUE 제약과 사용자 행 잠금으로 수행한다.
+   * <p>이미지 업로드는 호출 전에 완료되어야 한다. 닉네임 중복 조회는 편의 검증이며 최종 동시성 보호는 DB UNIQUE 제약과 사용자 행 잠금으로 수행한다.
    *
    * @param userId Signup Token으로 검증한 사용자 ID
    * @param nickname 검증과 NFC 정규화를 마친 닉네임

@@ -59,6 +59,7 @@ public class UserProfileQueryService {
       throw new BusinessException(UserErrorCode.PROFILE_VIEW_FORBIDDEN);
     }
 
-    return new UserProfileDetails(user.getNickname(), user.getProfileImage());
+    return new UserProfileDetails(
+        user.getNickname(), user.getProfileImage(), user.getProfileImagePublicId());
   }
 }

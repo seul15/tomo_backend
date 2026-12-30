@@ -31,7 +31,7 @@ public final class SocialLoginFacade {
   private final SignupTokenProvider signupTokenProvider;
   private final LoginSessionFacade loginSessionFacade;
   private final Duration signupTokenTtl;
-  private final String defaultImageUrl;
+  private final ProfileImageService profileImageService;
 
   /**
    * 제공자별 클라이언트 및 인증 업무 서비스를 주입한다.
@@ -41,7 +41,7 @@ public final class SocialLoginFacade {
    * @param signupTokenProvider 가입 전용 JWT 발급기
    * @param loginSessionFacade 기존 로그인 세션 발급 Facade
    * @param signupTokenTtl 가입 토큰 TTL
-   * @param defaultImageUrl 기본 프로필 이미지 URL
+   * @param profileImageService 프로필 이미지 표시 서비스
    * @throws IllegalStateException 동일한 소셜 제공자 클라이언트가 중복 등록된 경우
    */
   @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
@@ -51,7 +51,7 @@ public final class SocialLoginFacade {
       SignupTokenProvider signupTokenProvider,
       LoginSessionFacade loginSessionFacade,
       @Value("${tomo.auth.signup-token-expiration}") Duration signupTokenTtl,
-      @Value("${tomo.profile.default-image-url:}") String defaultImageUrl) {
+      ProfileImageService profileImageService) {
     this.clients = new EnumMap<>(SocialProvider.class);
     for (SocialProviderClient client : providerClients) {
       if (clients.putIfAbsent(client.getProvider(), client) != null) {
@@ -62,7 +62,7 @@ public final class SocialLoginFacade {
     this.signupTokenProvider = signupTokenProvider;
     this.loginSessionFacade = loginSessionFacade;
     this.signupTokenTtl = signupTokenTtl;
-    this.defaultImageUrl = defaultImageUrl;
+    this.profileImageService = profileImageService;
   }
 
   /**
@@ -161,22 +161,13 @@ public final class SocialLoginFacade {
       throw new BusinessException(AuthErrorCode.SOCIAL_LOGIN_FORBIDDEN);
     }
 
-    String imageUrl = account.profileImageUrl();
-
-    if (imageUrl == null || imageUrl.isBlank()) {
-      imageUrl = defaultImageUrl;
-    }
-
     if (account.nickname() == null || account.nickname().isBlank()) {
       LOG.warn("소셜 로그인 실패. 가입 완료 회원의 닉네임이 없음. provider={}", provider);
       throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
     }
 
-    if (imageUrl == null || imageUrl.isBlank()) {
-      LOG.warn("소셜 로그인 실패. 등록된 프로필 이미지와 기본 이미지 설정이 모두 없음. provider={}", provider);
-      throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
-    }
-
+    String imageUrl =
+        profileImageService.loginUrl(account.profileImageUrl(), account.profileImagePublicId());
     TokenRefreshResult tokens = loginSessionFacade.issueForActiveUser(account.userId());
     return SocialLoginResult.active(tokens, account.nickname(), imageUrl);
   }

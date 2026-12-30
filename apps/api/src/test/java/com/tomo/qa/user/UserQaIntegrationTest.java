@@ -17,7 +17,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.tomo.integration.storage.CloudinaryProfileImageClient.UploadedImage;
+import com.tomo.integration.storage.ProfileImageClient.UploadedImage;
 import com.tomo.notification.service.NotificationSettingsAccessService;
 import com.tomo.user.entity.AgreementType;
 import com.tomo.user.entity.DocumentPublicationStatus;
@@ -560,7 +560,7 @@ class UserQaIntegrationTest extends UserQaSupport {
   }
 
   private void stubImageUpload() throws IOException {
-    when(images.upload(any(byte[].class)))
+    when(images.upload(any(byte[].class), any(String.class)))
         .thenReturn(new UploadedImage("https://example.com/new.png", "qa-new"));
   }
 
@@ -570,7 +570,7 @@ class UserQaIntegrationTest extends UserQaSupport {
     // given
     TestAccount account = createAccount();
     JsonNode before = getProfile(account);
-    when(images.upload(any(byte[].class))).thenThrow(new IOException("QA"));
+    when(images.upload(any(byte[].class), any(String.class))).thenThrow(new IOException("QA"));
 
     // when
     ResultActions response = edit(account, "{}", png());

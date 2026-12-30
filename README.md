@@ -58,7 +58,7 @@
 
 웹 MVP 핵심 기능(소셜 로그인·최초 가입 동의·프로필, 카테고리·To-do, 개인 집중 세션·복구·회고, 기간별 집중 통계, To-do·시스템 알림 및 FCM 웹 푸시)을 REST API(`/api/v1`) 기반으로 제공하며, 실시간 집중방(WebSocket/STOMP·RabbitMQ)·친구·같이 달리기·그룹·챌린지·랭킹 등 2차 기능과 3차 확장 기능은 단계적으로 확장합니다.
 
-운영 배포 플랫폼은 GCP(Compute Engine·Cloud SQL for MySQL)를 기준으로 하며, 프로필 이미지 업로드·저장은 Cloudinary, 개발 환경은 GitHub Actions CI/CD와 Grafana Cloud(Prometheus·Loki) 모니터링 파이프라인으로 운영합니다.
+운영 배포 플랫폼은 GCP(Compute Engine·Cloud SQL for MySQL)를 기준으로 하며, 프로필 이미지 업로드·저장은 운영 GCS 및 로컬·개발 Cloudinary, 개발 환경은 GitHub Actions CI/CD와 Grafana Cloud(Prometheus·Loki) 모니터링 파이프라인으로 운영합니다.
 
 ## 🏗️ 백엔드 아키텍처 (Backend System Architecture)
 
@@ -82,7 +82,8 @@ flowchart TD
     Service --> RedisModule["integrations:redis"]
     RedisModule --> Redis[(Redis / Redisson)]
     Service --> StorageModule["integrations:storage"]
-    StorageModule --> Cloudinary["Cloudinary"]
+    StorageModule --> Cloudinary["Cloudinary (local/dev)"]
+    StorageModule --> GCS["Google Cloud Storage (prod)"]
     Service --> MessagingModule["integrations:messaging"]
     MessagingModule --> RabbitMQ["RabbitMQ"]
     MessagingModule --> FCM["Firebase Cloud Messaging"]
@@ -114,7 +115,7 @@ Google·Kakao 소셜 로그인은 OAuth Redirect 기반 Authorization Code 방�
 | ORM | Spring Data JPA / Hibernate | 엔티티 매핑과 데이터 조회·저장 (`open-in-view: false`, `ddl-auto: none`) |
 | Migration | Flyway | 테이블·인덱스·제약조건·초기 약관 데이터의 버전별 변경 관리 (`V1`~`V8`) |
 | Cache / Lock | Redis / Redisson | Refresh Token 해시·재사용 탐지, 집중 세션 파생 캐시·복구 기한 관리 및 분산 락 |
-| File Storage | Cloudinary | 프로필 이미지(JPEG·PNG·WebP 정적 이미지, 최대 5 MiB) 업로드·저장 및 미연결 이미지 정리 |
+| File Storage | Cloudinary · GCS | 프로필 이미지(JPEG·PNG·WebP 정적 이미지, 최대 5 MiB) 업로드·저장 및 미연결 이미지 정리 |
 | Messaging / Push | RabbitMQ / Firebase FCM | To-do 예약 알림 웹 푸시 발송(FCM) 및 다중 서버 실시간 이벤트 전파 기반(RabbitMQ) |
 
 스키마 마이그레이션은 `apps/api/src/main/resources/db/migration/`에서 `V1__init_schema.sql`부터 버전 순서대로 관리하며, `ddl-auto: none`으로 Hibernate의 자동 스키마 생성을 끄고 Flyway로만 변경 이력을 적용합니다.
@@ -136,7 +137,7 @@ Google·Kakao 소셜 로그인은 OAuth Redirect 기반 Authorization Code 방�
 | 애플리케이션 서버 | Compute Engine / systemd (`tomo.service`) / Docker | Spring Boot 실행 JAR(`tomo-service.jar`) 실행 |
 | 관계형 DB | Cloud SQL for MySQL (운영 목표) / Aiven MySQL (개발) | 영구 데이터 저장 및 TLS 연결 |
 | 캐시 · 메시징 | Redis(Valkey) / RabbitMQ(CloudAMQP) | 토큰·집중 세션 파생 캐시 및 메시징 연동 |
-| 파일 · 웹 푸시 | Cloudinary / Firebase Cloud Messaging | 프로필 이미지 저장 및 To-do 예약 웹 푸시 발송 |
+| 파일 · 웹 푸시 | Cloudinary · GCS / Firebase Cloud Messaging | 프로필 이미지 저장 및 To-do 예약 웹 푸시 발송 |
 | 지표 수집 · 대시보드 | Actuator / Micrometer / Prometheus / Grafana Cloud | 애플리케이션 상태·지표 수집 및 시각화 |
 | 로그 수집 | Logback / systemd journal / Grafana Alloy / Loki | `requestId` 요청 추적 및 중앙 로그 조회 |
 | CI/CD | GitHub Actions (`ci.yml`, `dev-cd.yml`) | 품질·커버리지 검증, 빌드, 자동 배포 및 롤백 |
@@ -200,6 +201,15 @@ export SPRING_PROFILES_ACTIVE=local
 ### 실행 전 준비
 
 Docker 등으로 로컬 MySQL(`8.4.6`)·Redis(`7.4`)·RabbitMQ(`3.13`)를 실행한 뒤 `application-local.yaml`에서 참조하는 환경변수(`DB_*`, `REDIS_*`, `RABBITMQ_*`, `OPENAPI_ENABLED`, `MANAGEMENT_ENDPOINTS`, `CORS_ALLOWED_ORIGINS` 및 기능 검증 시 `GOOGLE_*`, `KAKAO_*`, `CLOUDINARY_*`, `FIREBASE_PROJECT_ID`, `GOOGLE_APPLICATION_CREDENTIALS`)를 실행 환경에 등록하되, 접속값과 비밀값은 저장소에 올리지 않습니다.
+
+### 프로필 이미지 저장소
+
+- `local`과 `dev`는 기존 `CLOUDINARY_*` 설정을 사용합니다. 로컬은 `tomo/local/profiles/`에 업로드하며 잔여 파일은 수동으로 정리합니다. 개발은 `tomo/profiles/`만 정리합니다. 전환 전에 로컬 DB에서 기존 개발 경로를 참조하는 테스트 데이터가 있는지 확인합니다.
+- `prod`는 서울 리전의 비공개 버킷 이름을 `GCS_BUCKET_NAME`, 기존 기본 이미지의 객체명을 `GCS_DEFAULT_PROFILE_OBJECT`(예시 `tomo/defaults/default.png`)에 설정합니다. 기본 이미지는 배포 전에 해당 경로에 원본 형식으로 등록합니다. 사용자 이미지 경로는 `tomo/profiles/`입니다.
+- GCS는 FCM 인증 파일과 독립적으로 Compute Engine VM에 연결된 서비스 계정을 사용합니다. 별도 키 파일 없이 버킷의 객체 생성·조회·목록·삭제 권한 및 서명 계정의 `iam.serviceAccounts.signBlob` 권한과 IAM Credentials API를 준비합니다. 공개 액세스 방지, 소프트 삭제 및 버전 관리 비활성 상태를 확인합니다.
+- 운영 `profileImageUrl`은 V4 GET 서명 URL입니다. `GCS_SIGNED_URL_EXPIRATION` 기본값은 `1h`입니다. 만료 시 내 정보를 다시 조회하고 서명 장애로 값이 null이면 프론트 기본 이미지를 사용합니다. URL을 로그에 남기지 않습니다.
+- IAM 서명은 인스턴스별 동시 16건, 응답 대기 3초로 제한합니다. 한도 초과나 서명 장애 시 URL은 null로 반환합니다. SDK의 재시도 중 취소가 지연되면 작업이 끝날 때까지 해당 슬롯을 유지합니다.
+- 운영 검증은 테스트 계정으로 기본 이미지와 업로드 이미지를 표시한 뒤 서명 누락·만료 요청 거부, 이미지 교체·초기화·탈퇴 후 객체 삭제, 표시 요청의 `x-goog-custom-audit-purpose=profile-image-display` 및 감사 로그 필터를 확인합니다. 운영 데이터 이관 대상이 없음을 재확인하고 검증 후 운영 Cloudinary 설정만 제거합니다.
 
 ### 테스트 환경
 

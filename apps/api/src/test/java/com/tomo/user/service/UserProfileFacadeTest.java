@@ -46,11 +46,12 @@ class UserProfileFacadeTest {
   void setUp() {
     facade =
         new UserProfileFacade(
-            userProfileQueryService,
-            socialIdentityQueryService,
+            new UserProfileReadService(
+                userProfileQueryService,
+                socialIdentityQueryService,
+                notificationSettingsAccessService),
             userCommandService,
-            profileImageService,
-            notificationSettingsAccessService);
+            profileImageService);
   }
 
   @Test
@@ -58,13 +59,14 @@ class UserProfileFacadeTest {
   void returnsOwnProfile() {
     // given
     when(userProfileQueryService.getActiveUserProfile(USER_ID))
-        .thenReturn(new UserProfileDetails("집중토모", IMAGE_URL));
+        .thenReturn(new UserProfileDetails("집중토모", IMAGE_URL, "key"));
 
     when(socialIdentityQueryService.getProfileDetailsByUserId(USER_ID))
         .thenReturn(new SocialIdentityDetails("test@google.com", SocialProvider.GOOGLE));
     when(notificationSettingsAccessService.getSettings(USER_ID))
         .thenReturn(new Settings(true, true));
 
+    when(profileImageService.displayUrl(IMAGE_URL, "key")).thenReturn(IMAGE_URL);
     // when
     UserProfileResult result = facade.getMyProfile(USER_ID);
 
@@ -83,13 +85,14 @@ class UserProfileFacadeTest {
   void returnsProfileWithoutEmail() {
     // given
     when(userProfileQueryService.getActiveUserProfile(USER_ID))
-        .thenReturn(new UserProfileDetails("집중토모", IMAGE_URL));
+        .thenReturn(new UserProfileDetails("집중토모", IMAGE_URL, "key"));
 
     when(socialIdentityQueryService.getProfileDetailsByUserId(USER_ID))
         .thenReturn(new SocialIdentityDetails(null, SocialProvider.KAKAO));
     when(notificationSettingsAccessService.getSettings(USER_ID))
         .thenReturn(new Settings(false, false));
 
+    when(profileImageService.displayUrl(IMAGE_URL, "key")).thenReturn(IMAGE_URL);
     // when
     UserProfileResult result = facade.getMyProfile(USER_ID);
 
@@ -146,7 +149,7 @@ class UserProfileFacadeTest {
   void rejectsMissingSocialIdentity() {
     // given
     when(userProfileQueryService.getActiveUserProfile(USER_ID))
-        .thenReturn(new UserProfileDetails("집중토모", IMAGE_URL));
+        .thenReturn(new UserProfileDetails("집중토모", IMAGE_URL, "key"));
 
     when(socialIdentityQueryService.getProfileDetailsByUserId(USER_ID))
         .thenThrow(new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND));
@@ -381,5 +384,24 @@ class UserProfileFacadeTest {
     verifyNoInteractions(profileImageService);
     verify(userCommandService, never()).updateProfile(anyString(), any(), any());
     verify(userCommandService, never()).deleteUnreferencedImage(any());
+  }
+
+  @Test
+  @DisplayName("이미지 서명 장애 시에도 내 정보 조회 결과를 유지한다")
+  void returnsProfileWithoutSignedUrl() {
+    // given
+    when(userProfileQueryService.getActiveUserProfile(USER_ID))
+        .thenReturn(new UserProfileDetails("집중토모", null, "key"));
+    when(socialIdentityQueryService.getProfileDetailsByUserId(USER_ID))
+        .thenReturn(new SocialIdentityDetails(null, SocialProvider.KAKAO));
+    when(notificationSettingsAccessService.getSettings(USER_ID))
+        .thenReturn(new Settings(true, false));
+    when(profileImageService.displayUrl(null, "key")).thenReturn(null);
+    // when
+    var result = facade.getMyProfile(USER_ID);
+    // then
+    assertThat(result.nickname()).isEqualTo("집중토모");
+    assertThat(result.profileImageUrl()).isNull();
+    verify(profileImageService).displayUrl(null, "key");
   }
 }
